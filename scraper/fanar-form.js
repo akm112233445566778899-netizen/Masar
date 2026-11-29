@@ -1,5 +1,6 @@
 // تعبئة نموذج «أمر صرف جديد» في فنار وضغط «رفع الأمر»
 import { config, sleep, dismissOverlays, dumpStructure } from './common.js';
+import { normAmount } from '../site/core.js';
 
 const N = config.newOrder;
 
@@ -57,7 +58,55 @@ async function visibleErrors(page) {
     .map((e) => e.textContent.trim()).filter((t) => t && t.length < 160));
 }
 
+
+// ---------- التأكد من وصول الأمر: ندوّر عليه في قائمة أوامر الصرف ----------
+async function openOrdersList(page) {
+  await page.goto(config.ordersUrl, { waitUntil: 'domcontentloaded' });
+  await page.waitForLoadState('networkidle').catch(() => {});
+  await sleep(3000);
+  await dismissOverlays(page);
+}
+
+async function maxOrderNo(page) {
+  return page.evaluate(() => Math.max(0, ...((document.body.innerText.match(/\b20\d{8}\b/g) || []).map(Number))));
+}
+
+export async function latestOrderNo(page) {
+  await openOrdersList(page);
+  return maxOrderNo(page);
+}
+
+async function findNewOrder(page, req, beforeMax) {
+  const houseBase = req.house.split(' - ')[0].trim();
+  const want = normAmount(String(req.amount));
+  const scan = () => page.evaluate(({ beforeMax, houseBase }) => {
+    const out = [];
+    for (const el of document.querySelectorAll('[role="button"], button')) {
+      const t = el.innerText || '';
+      const m = t.match(/\b(20\d{8})\b/);
+      if (!m || Number(m[1]) <= beforeMax || !t.includes(houseBase)) continue;
+      const a = t.match(/المبلغ[:\s]*([\d,٬٫.]+)/) || t.match(/([\d,٬٫.]+)\s*ريال/);
+      out.push({ no: m[1], amount: a ? a[1] : '' });
+    }
+    return out;
+  }, { beforeMax, houseBase });
+  for (let attempt = 0; attempt < 3; attempt++) {
+    await openOrdersList(page);
+    let hits = await scan();
+    if (!hits.length) {
+      // الأوامر الجديدة تبدأ من المرحلة الأولى
+      const tab = page.getByRole('button', { name: /المرحلة الأولى/ }).first();
+      if (await tab.count()) { await tab.click().catch(() => {}); await sleep(2500); hits = await scan(); }
+    }
+    const hit = hits.find((h) => normAmount(h.amount) === want);
+    if (hit) return hit.no;
+    await sleep(5000);
+  }
+  return null;
+}
+
 export async function submitOne(page, req, files) {
+  const beforeMax = await latestOrderNo(page);
   await page.goto(config.newOrderUrl, { waitUntil: 'domcontentloaded' });
   await page.waitForLoadState('networkidle').catch(() => {});
   await sleep(1500);
@@ -82,27 +131,17 @@ export async function submitOne(page, req, files) {
 
   // من هنا أي خطأ يعتبر «ضغطنا»، وما نعيد المحاولة تلقائياً أبداً (عشان ما يتكرر الأمر في فنار)
   try {
-    for (let w = 0; w < 40; w++) {
+    for (let w = 0; w < 16; w++) {
       await sleep(500);
-      let text = '';
       let errs = [];
-      try {
-        text = await page.evaluate(() => document.body.innerText);
-        errs = await visibleErrors(page);
-      } catch {
-        await page.waitForLoadState('domcontentloaded').catch(() => {});
-        continue; // الصفحة تتنقل
-      }
-      const moved = page.url() !== startUrl;
-      if (errs.length && !moved) {
+      try { errs = await visibleErrors(page); } catch { await page.waitForLoadState('domcontentloaded').catch(() => {}); continue; }
+      if (errs.length && page.url() === startUrl) {
         throw Object.assign(new Error(`فنار رفض الطلب: ${errs.join(' / ')}`), { safe: true });
       }
-      if (moved || /تم رفع|تم إنشاء|بنجاح/.test(text)) {
-        const m = text.match(/\b20\d{8}\b/g);
-        return { orderNo: m ? m[m.length - 1] : null };
-      }
     }
-    throw new Error('ضغطنا «رفع الأمر» وما تأكدنا من النتيجة');
+    const orderNo = await findNewOrder(page, req, beforeMax);
+    if (orderNo) return { orderNo };
+    throw new Error('ضغطنا «رفع الأمر» وما لقينا الأمر في قائمة فنار');
   } catch (e) {
     if (e.safe) throw e;
     throw Object.assign(e, { clicked: true });

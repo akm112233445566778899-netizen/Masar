@@ -1,9 +1,7 @@
 name: مسار - رفع طلبات الشركات لفنار
 
 on:
-  schedule:
-    # كل 10 دقائق من 6 الصبح إلى 11 الليل بتوقيت الرياض
-    - cron: '*/10 3-20 * * *'
+  # المواعيد يشغّلها Supabase (pg_cron) لأن جدول GitHub ما يلتزم بالوقت
   workflow_dispatch:
   repository_dispatch:
     types: [new-request]

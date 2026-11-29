@@ -1,9 +1,7 @@
 name: مسار - تحديث أوامر الصرف
 
 on:
-  schedule:
-    # كل ساعة من 7 الصبح إلى 9 الليل بتوقيت الرياض، من الأحد إلى الخميس
-    - cron: '7 4-18 * * 0-4'
+  # المواعيد يشغّلها Supabase (pg_cron) لأن جدول GitHub ما يلتزم بالوقت
   workflow_dispatch:
     inputs:
       debug:

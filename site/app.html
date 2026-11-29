@@ -86,13 +86,13 @@
   <!-- الدخول -->
   <section id="vLogin" class="panel narrow hidden">
     <form id="fLogin">
-      <label for="email">الإيميل</label>
-      <input id="email" type="email" required autocomplete="username" dir="ltr">
+      <label for="email">اسم المستخدم</label>
+      <input id="email" type="text" required autocomplete="username" dir="ltr" autocapitalize="none" spellcheck="false">
       <label for="password">كلمة المرور</label>
       <input id="password" type="password" required autocomplete="current-password">
       <button class="btn" type="submit">دخول</button>
       <p class="msg" id="loginMsg"></p>
-      <button class="linkbtn" id="forgot" type="button">نسيت كلمة المرور؟</button>
+      <div class="hint">نسيت كلمة المرور؟ تواصل مع إدارة الجمعية.</div>
     </form>
   </section>
 
@@ -162,7 +162,7 @@
         <b>إضافة شركة</b>
         <div class="grid2">
           <div><label for="cName">اسم الشركة</label><input id="cName" required></div>
-          <div><label for="cEmail">الإيميل</label><input id="cEmail" type="email" required dir="ltr"></div>
+          <div><label for="cEmail">اسم المستخدم</label><input id="cEmail" required dir="ltr" pattern="[A-Za-z0-9._-]{3,30}" placeholder="مثال: rasana" autocapitalize="none" spellcheck="false"><div class="hint">حروف إنجليزية وأرقام، بدون مسافات.</div></div>
         </div>
         <label for="cFanar">الاسم في «بيانات المستفيد» بفنار</label>
         <input id="cFanar" required>
@@ -170,7 +170,7 @@
         <button class="btn" type="submit">إضافة</button>
         <p class="msg" id="cMsg"></p>
       </form>
-      <div class="panel" style="margin-top:12px; overflow-x:auto"><table><thead><tr><th>الشركة</th><th>الاسم في فنار</th><th>الإيميل</th><th>كلمة المرور المبدئية</th></tr></thead><tbody id="cList"></tbody></table></div>
+      <div class="panel" style="margin-top:12px; overflow-x:auto"><table><thead><tr><th>الشركة</th><th>الاسم في فنار</th><th>اسم المستخدم</th><th>كلمة المرور المبدئية</th></tr></thead><tbody id="cList"></tbody></table></div>
     </div>
   </section>
 
@@ -194,6 +194,11 @@
     submitted: ['انرفع لفنار ✓', 'ok'], failed: ['ما انرفع', 'bad'], check: ['تحت المراجعة من الإدارة', 'info'],
   };
 
+  // اسم المستخدم يتحول لإيميل داخلي (ما يُرسل له شي): akm → akm@masar.local
+  const USER_DOMAIN = '@masar.local';
+  const toEmail = (v) => { v = v.trim().toLowerCase(); return v.includes('@') ? v : v + USER_DOMAIN; };
+  const toUser = (e) => (e || '').replace(USER_DOMAIN, '');
+
   // نوع الرابط (دعوة أو استرجاع كلمة مرور) قبل ما Supabase يمسحه من العنوان
   const linkType = new URLSearchParams(location.hash.slice(1)).get('type');
   const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
@@ -205,16 +210,10 @@
   $('fLogin').addEventListener('submit', async (e) => {
     e.preventDefault();
     $('loginMsg').className = 'msg'; $('loginMsg').textContent = 'جاري الدخول…';
-    const { error } = await sb.auth.signInWithPassword({ email: $('email').value.trim(), password: $('password').value });
-    if (error) { $('loginMsg').className = 'msg err'; $('loginMsg').textContent = 'الإيميل أو كلمة المرور غير صحيحة.'; return; }
+    const { error } = await sb.auth.signInWithPassword({ email: toEmail($('email').value), password: $('password').value });
+    if (error) { $('loginMsg').className = 'msg err'; $('loginMsg').textContent = 'اسم المستخدم أو كلمة المرور غير صحيحة.'; return; }
     $('password').value = '';
     start();
-  });
-  $('forgot').addEventListener('click', async () => {
-    const email = $('email').value.trim();
-    if (!email) { $('loginMsg').className = 'msg err'; $('loginMsg').textContent = 'اكتب إيميلك أول، وبعدين اضغط «نسيت كلمة المرور».'; return; }
-    await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname });
-    $('loginMsg').className = 'msg ok'; $('loginMsg').textContent = 'إذا الإيميل مسجّل، يوصلك رابط لتغيير كلمة المرور.';
   });
   $('fSetPass').addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -429,12 +428,12 @@
   // ---------- الشركات (للمدير) ----------
   async function loadCompanies() {
     const { data } = await sb.from('companies').select('*').order('created_at', { ascending: false });
-    $('cList').innerHTML = (data || []).map((c) => `<tr><td>${esc(c.name)}</td><td>${esc(c.fanar_name || '')}</td><td dir="ltr">${esc(c.email || '')}</td>
+    $('cList').innerHTML = (data || []).map((c) => `<tr><td>${esc(c.name)}</td><td>${esc(c.fanar_name || '')}</td><td dir="ltr">${esc(toUser(c.email))}</td>
       <td dir="ltr">${c.initial_password ? `<code>${esc(c.initial_password)}</code>` : (c.user_id ? '—' : 'تنسوى خلال دقائق…')}</td></tr>`).join('') || '<tr><td colspan="4" class="empty">ما فيه شركات للحين.</td></tr>';
   }
   $('fCompany').addEventListener('submit', async (e) => {
     e.preventDefault();
-    const { error } = await sb.from('companies').insert({ name: $('cName').value.trim(), fanar_name: $('cFanar').value.trim(), email: $('cEmail').value.trim().toLowerCase() });
+    const { error } = await sb.from('companies').insert({ name: $('cName').value.trim(), fanar_name: $('cFanar').value.trim(), email: toEmail($('cEmail').value) });
     $('cMsg').className = `msg ${error ? 'err' : 'ok'}`;
     $('cMsg').textContent = error ? `تعذّرت الإضافة: ${error.message}` : 'انضافت ✓ كلمة المرور المبدئية تطلع في الجدول خلال دقائق.';
     if (!error) { $('fCompany').reset(); loadCompanies(); }

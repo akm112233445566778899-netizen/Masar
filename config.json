@@ -1,6 +1,9 @@
 {
   "loginUrl": "https://fanar.gqb.org.sa/login",
   "ordersUrl": "https://fanar.gqb.org.sa/finance/orders/requests",
+  "newOrderUrl": "https://ضع-رابط-صفحة-أمر-صرف-جديد-هنا",
+  "siteUrl": "https://akm112233445566778899-netizen.github.io/Masar/",
+  "supabaseUrl": "https://aowgomptpfkzlvwcurpd.supabase.co",
   "login": {
     "username": "input[type=email], input[name*=user i], input[name*=email i], input[id*=user i], input[type=text]",
     "password": "input[type=password]",
@@ -73,5 +76,13 @@
     "company": "بيانات المستفيد",
     "status": "المرحلة الحالية",
     "updated": "آخر تحديث"
+  },
+  "newOrder": {
+    "housePlaceholder": "اختر الدار أو الإدارة",
+    "descriptionPlaceholder": "اكتب بيانات الصرف",
+    "beneficiaryPlaceholder": "اكتب بيانات المستفيد",
+    "amountPlaceholder": "مثال: 10",
+    "submitText": "رفع الأمر",
+    "defaultType": "3130008"
   }
 }

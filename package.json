@@ -5,9 +5,11 @@
   "description": "مِسَار — متابعة أوامر الصرف في منصة فنار",
   "type": "module",
   "scripts": {
-    "scrape": "node scraper/scrape.js"
+    "scrape": "node scraper/scrape.js",
+    "submit": "node scraper/submit.js"
   },
   "dependencies": {
-    "playwright": "^1.48.0"
+    "playwright": "^1.48.0",
+    "@supabase/supabase-js": "^2.45.0"
   }
 }

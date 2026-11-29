@@ -28,13 +28,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: ترتيب الملفات
-        run: |
-          mkdir -p scraper site
-          if [ -f scrape.js ]; then mv scrape.js scraper/; fi
-          if [ -f core.js ]; then mv core.js site/; fi
-          if [ -f index.html ]; then mv index.html site/; fi
-
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -57,6 +50,7 @@ jobs:
           FANAR_USER: ${{ secrets.FANAR_USER }}
           FANAR_PASS: ${{ secrets.FANAR_PASS }}
           MASAR_SALT: ${{ secrets.MASAR_SALT }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
           MASAR_ADMIN_PASS: ${{ secrets.MASAR_ADMIN_PASS }}
           GITHUB_TOKEN: ${{ github.token }}
           MASAR_DEBUG: ${{ inputs.debug && '1' || '' }}

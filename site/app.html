@@ -1,0 +1,445 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>مِسَار | أوامر الصرف</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg: #f4f1ea; --card: #fffdf8; --ink: #1d2a26; --muted: #6b766f; --line: #e2ddd1;
+    --brand: #0f5c4d; --ok: #1f7a4d; --ok-bg: #e5f3ea; --wait: #9a6a00; --wait-bg: #fbf1d9; --bad: #a93226; --bad-bg: #f8e3e0;
+    --info: #1d4f91; --info-bg: #e4ecf7;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font-family: "IBM Plex Sans Arabic", "Segoe UI", Tahoma, sans-serif; }
+  main { max-width: 880px; margin: 0 auto; padding: 24px 16px 60px; }
+  header.top { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; }
+  .mark { width: 44px; height: 44px; border-radius: 13px; background: var(--brand); display: grid; place-items: center; flex: none; }
+  h1 { margin: 0; font-size: 26px; }
+  .who { margin-inline-start: auto; text-align: left; font-size: 13px; color: var(--muted); }
+  .who b { color: var(--ink); display: block; font-size: 14px; }
+  .linkbtn { background: none; border: 0; color: var(--brand); cursor: pointer; padding: 0; font: inherit; font-size: 13px; text-decoration: underline; }
+  .panel { background: var(--card); border: 1px solid var(--line); border-radius: 18px; padding: 18px; }
+  .narrow { max-width: 420px; margin: 40px auto 0; }
+  label { display: block; font-weight: 500; margin: 14px 0 6px; font-size: 15px; }
+  label:first-child { margin-top: 0; }
+  input, select, textarea, button { font: inherit; }
+  input, select, textarea { width: 100%; padding: 11px 13px; font-size: 15px; color: var(--ink); background: #fff; border: 1px solid var(--line); border-radius: 12px; outline: none; }
+  textarea { min-height: 84px; resize: vertical; }
+  input:focus, select:focus, textarea:focus { border-color: var(--brand); box-shadow: 0 0 0 3px rgba(15, 92, 77, .14); }
+  .btn { margin-top: 16px; width: 100%; padding: 12px; font-size: 16px; font-weight: 700; background: var(--brand); color: #fff; border: 0; border-radius: 12px; cursor: pointer; }
+  .btn:disabled { opacity: .6; cursor: progress; }
+  .btn.small { width: auto; margin: 0; padding: 6px 14px; font-size: 13px; }
+  .hint { color: var(--muted); font-size: 13px; margin-top: 5px; }
+  .msg { margin: 12px 0 0; min-height: 1.3em; font-size: 14px; }
+  .msg.err { color: var(--bad); } .msg.ok { color: var(--ok); }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+  @media (max-width: 640px) { .grid2 { grid-template-columns: 1fr; } }
+  nav.tabs { display: flex; gap: 6px; margin-bottom: 14px; flex-wrap: wrap; }
+  nav.tabs button { padding: 9px 16px; border-radius: 999px; border: 1px solid var(--line); background: #fff; cursor: pointer; font-size: 14px; color: var(--ink); }
+  nav.tabs button.on { background: var(--brand); color: #fff; border-color: var(--brand); }
+  .meta { display: flex; justify-content: space-between; color: var(--muted); font-size: 13px; margin: 14px 4px 8px; gap: 8px; flex-wrap: wrap; }
+  .list { display: grid; gap: 10px; }
+  .row { background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 14px 16px; }
+  .rtop { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; }
+  .rtitle { font-weight: 700; font-size: 16px; }
+  .amount { font-weight: 700; font-size: 16px; white-space: nowrap; }
+  .pill { display: inline-block; margin-top: 8px; padding: 4px 12px; border-radius: 999px; font-weight: 700; font-size: 13px; background: var(--wait-bg); color: var(--wait); }
+  .pill.ok { background: var(--ok-bg); color: var(--ok); } .pill.bad { background: var(--bad-bg); color: var(--bad); } .pill.info { background: var(--info-bg); color: var(--info); }
+  .tag { display: inline-block; margin-inline-start: 6px; padding: 2px 8px; border-radius: 999px; font-size: 12px; font-weight: 500; background: #eef2ef; color: var(--brand); vertical-align: middle; }
+  dl.details { display: grid; grid-template-columns: auto 1fr; gap: 4px 12px; margin: 10px 0 0; font-size: 14px; }
+  dl.details dt { color: var(--muted); } dl.details dd { margin: 0; word-break: break-word; }
+  details.stages { margin-top: 12px; border-top: 1px dashed var(--line); padding-top: 10px; }
+  details.stages summary { cursor: pointer; color: var(--brand); font-weight: 500; font-size: 14px; }
+  .timeline { list-style: none; margin: 10px 0 0; padding: 0; }
+  .timeline li { position: relative; padding: 0 22px 12px 0; font-size: 14px; }
+  .timeline li::before { content: ""; position: absolute; right: 5px; top: 6px; bottom: -6px; width: 2px; background: var(--line); }
+  .timeline li:last-child::before { display: none; }
+  .timeline .dot { position: absolute; right: 0; top: 4px; width: 12px; height: 12px; border-radius: 50%; background: #fff; border: 2px solid var(--line); }
+  .timeline li.done .dot { background: var(--ok); border-color: var(--ok); } .timeline li.bad .dot { background: var(--bad); border-color: var(--bad); }
+  .timeline b { display: block; font-weight: 500; } .timeline .val { color: var(--muted); }
+  .empty { text-align: center; color: var(--muted); padding: 30px 10px; }
+  .check { display: flex; gap: 8px; align-items: flex-start; font-weight: 400; font-size: 14px; }
+  .check input { width: auto; margin-top: 4px; }
+  table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  th, td { text-align: right; padding: 8px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { color: var(--muted); font-weight: 500; }
+  .hidden { display: none !important; }
+</style>
+</head>
+<body>
+<main>
+  <header class="top">
+    <div class="mark" aria-hidden="true">
+      <svg width="24" height="24" viewBox="0 0 30 30" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round">
+        <path d="M5 22 C 11 22, 11 8, 17 8 S 25 15, 25 15"/><circle cx="5" cy="22" r="2.2" fill="#fff"/><circle cx="25" cy="15" r="2.2" fill="#fff"/>
+      </svg>
+    </div>
+    <h1>مِسَار</h1>
+    <div class="who hidden" id="who"><b id="whoName"></b><button class="linkbtn" id="logout" type="button">تسجيل خروج</button></div>
+  </header>
+
+  <!-- الدخول -->
+  <section id="vLogin" class="panel narrow hidden">
+    <form id="fLogin">
+      <label for="email">الإيميل</label>
+      <input id="email" type="email" required autocomplete="username" dir="ltr">
+      <label for="password">كلمة المرور</label>
+      <input id="password" type="password" required autocomplete="current-password">
+      <button class="btn" type="submit">دخول</button>
+      <p class="msg" id="loginMsg"></p>
+      <button class="linkbtn" id="forgot" type="button">نسيت كلمة المرور؟</button>
+    </form>
+  </section>
+
+  <!-- اختيار كلمة مرور (دعوة أو استرجاع) -->
+  <section id="vSetPass" class="panel narrow hidden">
+    <form id="fSetPass">
+      <p style="margin-top:0">أهلاً بك في مِسَار. اختر كلمة مرور لحسابك:</p>
+      <label for="newPass">كلمة المرور الجديدة</label>
+      <input id="newPass" type="password" required minlength="8" autocomplete="new-password">
+      <div class="hint">8 أحرف على الأقل.</div>
+      <button class="btn" type="submit">حفظ والدخول</button>
+      <p class="msg" id="setPassMsg"></p>
+    </form>
+  </section>
+
+  <section id="vNoAccess" class="panel narrow hidden">
+    <p style="margin:0">حسابك مو مربوط بشركة للحين. تواصل مع إدارة الجمعية.</p>
+  </section>
+
+  <!-- التطبيق -->
+  <section id="vApp" class="hidden">
+    <nav class="tabs" id="tabs"></nav>
+
+    <div id="tOrders" class="tab">
+      <div class="panel">
+        <input id="q" type="search" placeholder="ابحث بالمبلغ أو اسم المستفيد أو رقم المعاملة…" autocomplete="off">
+        <div class="hint" id="qHint"></div>
+      </div>
+      <div class="meta"><span id="ordersCount"></span><span id="ordersUpdated"></span></div>
+      <div class="list" id="ordersList"></div>
+    </div>
+
+    <div id="tNew" class="tab hidden">
+      <form id="fNew" class="panel">
+        <label for="house">الدار أو إدارة الدور</label>
+        <select id="house" required><option value="">اختر الدار…</option></select>
+        <label for="rtype">نوع الطلب</label>
+        <select id="rtype" required></select>
+        <label for="desc">بيانات الصرف</label>
+        <textarea id="desc" required minlength="3" maxlength="2000" placeholder="مثال: صيانة مكيفات الفصول في دار…"></textarea>
+        <label for="benef">بيانات المستفيد</label>
+        <textarea id="benef" required maxlength="2000"></textarea>
+        <div class="grid2">
+          <div>
+            <label for="amt">المبلغ (ريال)</label>
+            <input id="amt" type="number" required min="0.01" step="0.01" inputmode="decimal" dir="ltr" style="text-align:right">
+          </div>
+          <div>
+            <label for="files">الفاتورة والمرفقات</label>
+            <input id="files" type="file" multiple accept=".pdf,image/*">
+            <div class="hint">حتى 5 ملفات، ومجموعها 4MB.</div>
+          </div>
+        </div>
+        <label class="check"><input type="checkbox" id="confirm" required> أقر إن البيانات والفاتورة صحيحة، وإن الطلب بيُرفع في فنار باسم الجمعية.</label>
+        <button class="btn" id="sendBtn" type="submit">رفع الطلب</button>
+        <p class="msg" id="newMsg"></p>
+      </form>
+    </div>
+
+    <div id="tReqs" class="tab hidden">
+      <div class="meta"><span id="reqsCount"></span><button class="linkbtn" id="reqsRefresh" type="button">تحديث</button></div>
+      <div class="list" id="reqsList"></div>
+    </div>
+
+    <div id="tCompanies" class="tab hidden">
+      <form id="fCompany" class="panel">
+        <b>إضافة شركة</b>
+        <div class="grid2">
+          <div><label for="cName">اسم الشركة</label><input id="cName" required></div>
+          <div><label for="cEmail">الإيميل</label><input id="cEmail" type="email" required dir="ltr"></div>
+        </div>
+        <label for="cFanar">الاسم في «بيانات المستفيد» بفنار</label>
+        <input id="cFanar" required>
+        <div class="hint">يُستخدم لربط أوامر الصرف الموجودة في فنار بالشركة. توصلها دعوة على إيميلها خلال دقائق تختار فيها كلمة المرور.</div>
+        <button class="btn" type="submit">إضافة</button>
+        <p class="msg" id="cMsg"></p>
+      </form>
+      <div class="panel" style="margin-top:12px; overflow-x:auto"><table><thead><tr><th>الشركة</th><th>الاسم في فنار</th><th>الإيميل</th><th>الحالة</th></tr></thead><tbody id="cList"></tbody></table></div>
+    </div>
+  </section>
+
+  <p id="loading" class="empty">جاري التحميل…</p>
+</main>
+
+<script type="module">
+  import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
+  import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js';
+  import { normCompany, normAmount, toLatinDigits } from './core.js';
+
+  const $ = (id) => document.getElementById(id);
+  const show = (id, on = true) => $(id).classList.toggle('hidden', !on);
+  const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const dt = new Intl.DateTimeFormat('ar-SA-u-ca-gregory-nu-latn', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Riyadh' });
+  const fmtDate = (d) => (d ? dt.format(new Date(d)) : '');
+  const tone = (s) => (/رفض|مرفوض|ملغ|إلغاء|الغاء|معاد|مُعاد|إعادة|مرتجع/.test(s) ? 'bad' : /تم الصرف|صرف|مدفوع|تم الدفع|مكتمل|منفذ|تم التحويل/.test(s) ? 'ok' : '');
+  const stageTone = (v) => (/رفض|مرفوض|إعادة|معاد|مُعاد/.test(v) ? 'bad' : v && v !== '—' && v !== '-' ? 'done' : '');
+  const REQ_STATUS = {
+    pending: ['بانتظار الرفع لفنار', ''], submitting: ['جاري الرفع لفنار', 'info'],
+    submitted: ['انرفع لفنار ✓', 'ok'], failed: ['ما انرفع', 'bad'], check: ['تحت المراجعة من الإدارة', 'info'],
+  };
+
+  // نوع الرابط (دعوة أو استرجاع كلمة مرور) قبل ما Supabase يمسحه من العنوان
+  const linkType = new URLSearchParams(location.hash.slice(1)).get('type');
+  const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+  const me = { user: null, admin: false, company: null };
+  let orders = [];
+  let types = [];
+
+  // ---------- الدخول ----------
+  $('fLogin').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    $('loginMsg').className = 'msg'; $('loginMsg').textContent = 'جاري الدخول…';
+    const { error } = await sb.auth.signInWithPassword({ email: $('email').value.trim(), password: $('password').value });
+    if (error) { $('loginMsg').className = 'msg err'; $('loginMsg').textContent = 'الإيميل أو كلمة المرور غير صحيحة.'; return; }
+    $('password').value = '';
+    start();
+  });
+  $('forgot').addEventListener('click', async () => {
+    const email = $('email').value.trim();
+    if (!email) { $('loginMsg').className = 'msg err'; $('loginMsg').textContent = 'اكتب إيميلك أول، وبعدين اضغط «نسيت كلمة المرور».'; return; }
+    await sb.auth.resetPasswordForEmail(email, { redirectTo: location.origin + location.pathname });
+    $('loginMsg').className = 'msg ok'; $('loginMsg').textContent = 'إذا الإيميل مسجّل، يوصلك رابط لتغيير كلمة المرور.';
+  });
+  $('fSetPass').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const { error } = await sb.auth.updateUser({ password: $('newPass').value });
+    if (error) { $('setPassMsg').className = 'msg err'; $('setPassMsg').textContent = 'تعذّر الحفظ: ' + error.message; return; }
+    $('newPass').value = '';
+    show('vSetPass', false);
+    start();
+  });
+  $('logout').addEventListener('click', async () => { await sb.auth.signOut(); location.reload(); });
+
+  async function boot() {
+    const { data: { session } } = await sb.auth.getSession();
+    show('loading', false);
+    if (session && (linkType === 'invite' || linkType === 'recovery')) { show('vSetPass'); return; }
+    if (!session) { show('vLogin'); return; }
+    start();
+  }
+
+  async function start() {
+    show('vLogin', false); show('loading');
+    const { data: { user } } = await sb.auth.getUser();
+    me.user = user;
+    const [{ data: adm }, { data: comp }] = await Promise.all([
+      sb.from('admins').select('user_id').eq('user_id', user.id),
+      sb.from('companies').select('*').eq('user_id', user.id).maybeSingle(),
+    ]);
+    me.admin = !!(adm && adm.length);
+    me.company = comp || null;
+    show('loading', false);
+    if (!me.admin && !me.company) { show('vNoAccess'); return; }
+    $('whoName').textContent = me.admin ? 'إدارة الجمعية' : me.company.name;
+    show('who'); show('vApp');
+    buildTabs();
+    loadOrders();
+  }
+
+  // ---------- التبويبات ----------
+  function buildTabs() {
+    const tabs = me.admin
+      ? [['tOrders', 'كل أوامر الصرف'], ['tReqs', 'طلبات الشركات'], ['tCompanies', 'الشركات']]
+      : [['tOrders', 'أوامر الصرف'], ['tNew', 'رفع أمر صرف'], ['tReqs', 'طلباتي']];
+    $('tabs').innerHTML = tabs.map(([id, t], i) => `<button type="button" data-tab="${id}" class="${i ? '' : 'on'}">${t}</button>`).join('');
+    $('tabs').querySelectorAll('button').forEach((b) => b.addEventListener('click', () => openTab(b.dataset.tab)));
+    $('qHint').textContent = me.admin ? 'اكتب المبلغ كامل أو 3 حروف على الأقل من اسم المستفيد.' : '';
+  }
+  function openTab(id) {
+    document.querySelectorAll('.tab').forEach((t) => t.classList.add('hidden'));
+    show(id);
+    $('tabs').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.tab === id));
+    if (id === 'tNew') prepareForm();
+    if (id === 'tReqs') loadRequests();
+    if (id === 'tCompanies') loadCompanies();
+  }
+
+  // ---------- أوامر الصرف (من فنار) ----------
+  async function loadOrders() {
+    $('ordersList').innerHTML = '<div class="empty">جاري التحميل…</div>';
+    const all = [];
+    for (let from = 0; ; from += 1000) {
+      const { data, error } = await sb.from('orders').select('*').order('no', { ascending: false }).range(from, from + 999);
+      if (error) { $('ordersList').innerHTML = `<div class="empty">تعذّر التحميل: ${esc(error.message)}</div>`; return; }
+      all.push(...data);
+      if (data.length < 1000) break;
+    }
+    orders = all.map((r) => ({ ...r, _c: normCompany(r.company), _a: normAmount(r.amount), _no: toLatinDigits(r.no || '') }));
+    const last = orders.reduce((m, r) => (r.synced_at > m ? r.synced_at : m), '');
+    $('ordersUpdated').textContent = last ? `آخر تحديث من فنار: ${fmtDate(last)}` : '';
+    renderOrders();
+  }
+  $('q').addEventListener('input', renderOrders);
+
+  function searchOrders() {
+    const raw = $('q').value.trim();
+    if (!raw) return me.admin ? null : orders; // الشركة تشوف أوامرها كلها، والمدير لازم يبحث
+    const latin = toLatinDigits(raw);
+    if (/^[\d\s.,٫٬]+(ريال|ر\.?س|sar)?$/i.test(latin.trim())) {
+      const q = normAmount(latin);
+      const digits = latin.replace(/\D/g, '');
+      return orders.filter((r) => (q && r._a === q) || (digits.length >= 4 && r._no.includes(digits)));
+    }
+    const q = normCompany(raw);
+    if (me.admin && q.replace(/\s/g, '').length < 3) return 'short';
+    return orders.filter((r) => r._c.includes(q) || normCompany(r.description || '').includes(q));
+  }
+
+  function orderCard(r, open) {
+    const st = (r.stages || []).map((s) => `<li class="${stageTone(s.value)}"><span class="dot"></span><b>${esc(s.label)}</b><span class="val">${esc(s.value || '—')}</span></li>`).join('');
+    return `<article class="row">
+      <div class="rtop"><div>
+        <div class="rtitle">${esc(r.company || 'بدون اسم مستفيد')}${r.m ? '<span class="tag">صيانة</span>' : ''}</div>
+        <span class="pill ${tone(r.status || '')}">${esc(r.status || 'غير محددة')}</span>
+      </div><div class="amount">${esc(r.amount || '')}</div></div>
+      <dl class="details">
+        ${r.description ? `<dt>بيانات الصرف</dt><dd>${esc(r.description)}</dd>` : ''}
+        ${r.department ? `<dt>القسم</dt><dd>${esc(r.department)}</dd>` : ''}
+        ${r.no ? `<dt>رقم المعاملة</dt><dd>${esc(r.no)}</dd>` : ''}
+        ${r.submitted ? `<dt>التقديم</dt><dd>${esc(r.submitted)}</dd>` : ''}
+        ${r.updated ? `<dt>آخر تحديث</dt><dd>${esc(r.updated)}</dd>` : ''}
+      </dl>
+      ${st ? `<details class="stages"${open ? ' open' : ''}><summary>المراحل اللي مر عليها (${r.stages.length})</summary><ol class="timeline">${st}</ol></details>` : ''}
+    </article>`;
+  }
+
+  function renderOrders() {
+    const found = searchOrders();
+    if (found === null || found === 'short') {
+      $('ordersCount').textContent = '';
+      $('ordersList').innerHTML = `<div class="empty">${found === 'short' ? 'اكتب 3 حروف على الأقل.' : 'اكتب المبلغ أو اسم المستفيد عشان تظهر أوامر الصرف.'}</div>`;
+      return;
+    }
+    $('ordersCount').textContent = `${found.length} أمر صرف`;
+    $('ordersList').innerHTML = found.length
+      ? found.slice(0, 200).map((r) => orderCard(r, found.length <= 3)).join('')
+      : `<div class="empty">${me.admin ? 'ما فيه أوامر صرف مطابقة.' : 'ما فيه أوامر صرف لشركتك في فنار للحين.'}</div>`;
+  }
+
+  // ---------- رفع أمر صرف (للشركات) ----------
+  async function prepareForm() {
+    if (!types.length) {
+      const [{ data: h }, { data: t }] = await Promise.all([
+        sb.from('houses').select('name').order('name'),
+        sb.from('request_types').select('*').order('code'),
+      ]);
+      types = t || [];
+      $('house').insertAdjacentHTML('beforeend', (h || []).map((x) => `<option>${esc(x.name)}</option>`).join(''));
+      $('rtype').innerHTML = types.map((x) => `<option value="${esc(x.code)}"${x.code === '3130008' ? ' selected' : ''}>${esc(x.name)} - ${esc(x.code)}</option>`).join('');
+    }
+    if (!$('benef').value) $('benef').value = me.company.fanar_name || me.company.name;
+  }
+
+  const safeName = (n) => {
+    const ext = (n.match(/\.[a-z0-9]{1,5}$/i) || [''])[0].toLowerCase();
+    return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}${ext}`;
+  };
+
+  $('fNew').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const msg = (t, cls = '') => { $('newMsg').className = `msg ${cls}`; $('newMsg').textContent = t; };
+    const files = [...$('files').files];
+    if (files.length > 5) return msg('الحد الأقصى 5 ملفات.', 'err');
+    if (files.reduce((s, f) => s + f.size, 0) > 4 * 1024 * 1024) return msg('مجموع الملفات أكبر من 4MB.', 'err');
+    if (!files.length) return msg('أرفق الفاتورة.', 'err');
+    const btn = $('sendBtn'); btn.disabled = true;
+    try {
+      const id = crypto.randomUUID();
+      const paths = [];
+      for (const f of files) {
+        msg(`جاري رفع الملفات (${paths.length + 1}/${files.length})…`);
+        const p = `${me.company.id}/${id}/${safeName(f.name)}`;
+        const { error } = await sb.storage.from('invoices').upload(p, f, { contentType: f.type || 'application/octet-stream' });
+        if (error) throw new Error('تعذّر رفع الملف: ' + error.message);
+        paths.push(p);
+      }
+      msg('جاري حفظ الطلب…');
+      const { error } = await sb.from('requests').insert({
+        id, company_id: me.company.id, house: $('house').value, request_type: $('rtype').value,
+        description: $('desc').value.trim(), beneficiary: $('benef').value.trim(), amount: Number($('amt').value), files: paths,
+      });
+      if (error) throw new Error(error.message);
+      $('fNew').reset(); prepareForm();
+      msg('تم استلام طلبك ✓ بيُرفع لفنار خلال دقائق، وتقدر تتابعه في «طلباتي».', 'ok');
+    } catch (err) {
+      msg(err.message, 'err');
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  // ---------- الطلبات ----------
+  $('reqsRefresh').addEventListener('click', loadRequests);
+  async function loadRequests() {
+    $('reqsList').innerHTML = '<div class="empty">جاري التحميل…</div>';
+    const { data, error } = await sb.from('requests').select('*, companies(name)').order('created_at', { ascending: false }).limit(300);
+    if (error) { $('reqsList').innerHTML = `<div class="empty">تعذّر التحميل: ${esc(error.message)}</div>`; return; }
+    const typeName = Object.fromEntries(types.map((t) => [t.code, t.name]));
+    $('reqsCount').textContent = `${data.length} طلب`;
+    $('reqsList').innerHTML = data.length ? data.map((r) => {
+      const [label, cls] = REQ_STATUS[r.status] || [r.status, ''];
+      return `<article class="row">
+        <div class="rtop"><div>
+          <div class="rtitle">${esc(me.admin ? r.companies?.name : r.house)}</div>
+          <span class="pill ${cls}">${label}</span>
+        </div><div class="amount">${Number(r.amount).toLocaleString('en', { minimumFractionDigits: 2 })} ريال</div></div>
+        <dl class="details">
+          ${me.admin ? `<dt>الدار</dt><dd>${esc(r.house)}</dd>` : ''}
+          <dt>نوع الطلب</dt><dd>${esc(typeName[r.request_type] || r.request_type)}</dd>
+          <dt>بيانات الصرف</dt><dd>${esc(r.description)}</dd>
+          <dt>المرفقات</dt><dd>${(r.files || []).length} ملف</dd>
+          <dt>تاريخ الطلب</dt><dd>${fmtDate(r.created_at)}</dd>
+          ${r.fanar_order_no ? `<dt>رقم أمر الصرف في فنار</dt><dd>${esc(r.fanar_order_no)}</dd>` : ''}
+          ${r.error ? `<dt>ملاحظة</dt><dd style="color:var(--bad)">${esc(r.error)}</dd>` : ''}
+        </dl>
+        ${me.admin && ['failed', 'check'].includes(r.status) ? `<div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">
+          <button class="btn small" data-retry="${r.id}" type="button">إعادة الرفع</button>
+          ${r.status === 'check' ? `<button class="btn small" style="background:#6b766f" data-done="${r.id}" type="button">تأكدت إنه انرفع</button>` : ''}
+        </div>` : ''}
+      </article>`;
+    }).join('') : '<div class="empty">ما فيه طلبات للحين.</div>';
+    $('reqsList').querySelectorAll('[data-retry]').forEach((b) => b.addEventListener('click', async () => {
+      if (!confirm('تأكد إن الطلب ما انرفع في فنار قبل، عشان ما يتكرر. نعيد الرفع؟')) return;
+      await sb.from('requests').update({ status: 'pending', error: null }).eq('id', b.dataset.retry);
+      loadRequests();
+    }));
+    $('reqsList').querySelectorAll('[data-done]').forEach((b) => b.addEventListener('click', async () => {
+      await sb.from('requests').update({ status: 'submitted', error: null }).eq('id', b.dataset.done);
+      loadRequests();
+    }));
+  }
+
+  // ---------- الشركات (للمدير) ----------
+  async function loadCompanies() {
+    const { data } = await sb.from('companies').select('*').order('created_at', { ascending: false });
+    $('cList').innerHTML = (data || []).map((c) => `<tr><td>${esc(c.name)}</td><td>${esc(c.fanar_name || '')}</td><td dir="ltr">${esc(c.email || '')}</td>
+      <td>${c.user_id ? 'تم إرسال الدعوة' : 'بانتظار إرسال الدعوة'}</td></tr>`).join('') || '<tr><td colspan="4" class="empty">ما فيه شركات للحين.</td></tr>';
+  }
+  $('fCompany').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const { error } = await sb.from('companies').insert({ name: $('cName').value.trim(), fanar_name: $('cFanar').value.trim(), email: $('cEmail').value.trim().toLowerCase() });
+    $('cMsg').className = `msg ${error ? 'err' : 'ok'}`;
+    $('cMsg').textContent = error ? `تعذّرت الإضافة: ${error.message}` : 'انضافت ✓ توصلها دعوة على الإيميل خلال دقائق.';
+    if (!error) { $('fCompany').reset(); loadCompanies(); }
+  });
+
+  boot();
+</script>
+</body>
+</html>

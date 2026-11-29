@@ -1,0 +1,55 @@
+name: مسار - رفع طلبات الشركات لفنار
+
+on:
+  schedule:
+    # كل 10 دقائق من 6 الصبح إلى 11 الليل بتوقيت الرياض
+    - cron: '*/10 3-20 * * *'
+  workflow_dispatch:
+  repository_dispatch:
+    types: [new-request]
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: masar-submit
+  cancel-in-progress: false
+
+jobs:
+  submit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: تثبيت الأدوات
+        run: |
+          npm install --no-audit --no-fund
+          npx playwright install --with-deps chromium
+
+      - name: استرجاع جلسة الدخول
+        uses: actions/cache/restore@v4
+        with:
+          path: .masar-session.enc
+          key: masar-session-${{ github.run_id }}
+          restore-keys: masar-session-
+
+      - name: رفع الطلبات الجديدة لفنار
+        run: node scraper/submit.js
+        env:
+          FANAR_USER: ${{ secrets.FANAR_USER }}
+          FANAR_PASS: ${{ secrets.FANAR_PASS }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
+          GITHUB_TOKEN: ${{ github.token }}
+
+      - name: حفظ جلسة الدخول
+        if: always() && hashFiles('.masar-session.enc') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: .masar-session.enc
+          key: masar-session-${{ github.run_id }}

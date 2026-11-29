@@ -1,198 +1,17 @@
-// مِسَار — يدخل فنار، يقرأ أوامر الصرف، ويكتب site/data.json مشفّر.
-// تنبيه: سجلات GitHub Actions قد تكون مكشوفة، لذلك ما نطبع أي بيانات فواتير، فقط أعداد.
+// مِسَار — يقرأ كل أوامر الصرف من فنار مع مراحلها.
+// إذا Supabase مربوط: يحفظها هناك وكل شركة تشوف أوامرها بس. وإذا مو مربوط: يكتب site/data.json مثل قبل.
 
 import { chromium } from 'playwright';
 import fs from 'node:fs/promises';
-import crypto from 'node:crypto';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { encryptJSON, normText, toLatinDigits } from '../site/core.js';
+import crypto from 'node:crypto';
+import { encryptJSON, normText, normCompany } from '../site/core.js';
+import {
+  ROOT, config, DEBUG, DEBUG_DIR, need, log, sleep, dumpStructure, dismissOverlays, openFanar,
+} from './common.js';
+import { supa, ok } from './supabase.js';
 
-const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const config = JSON.parse(await fs.readFile(process.env.MASAR_CONFIG || path.join(ROOT, 'config.json'), 'utf8'));
-const DEBUG = process.env.MASAR_DEBUG === '1';
-const DEBUG_DIR = path.join(ROOT, 'debug');
 const OUT = process.env.MASAR_OUT || path.join(ROOT, 'site', 'data.json');
-
-function need(name) {
-  const v = process.env[name];
-  if (!v) throw new Error(`المتغير ${name} غير موجود. أضفه في Settings → Secrets → Actions.`);
-  return v;
-}
-
-const log = (...a) => console.log('[مسار]', ...a);
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-
-// ---------- وضع الفحص: نحفظ هيكل الصفحة بدون أي بيانات ----------
-async function dumpStructure(page, name) {
-  if (!DEBUG) return;
-  await fs.mkdir(DEBUG_DIR, { recursive: true });
-  const keepWords = [...Object.values(config.fields || {}), ...(config.orders?.tabs || []),
-    config.orders?.showDetailsText, config.orders?.hideDetailsText].filter(Boolean);
-  const skeleton = await page.evaluate((keepWords) => {
-    const KEEP_WORDS = new Set(keepWords);
-    const KEEP_TEXT = new Set(['TH', 'LABEL', 'BUTTON', 'A', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'OPTION', 'LEGEND']);
-    const clone = document.documentElement.cloneNode(true);
-    clone.querySelectorAll('script, style, svg, noscript, img, link, meta').forEach((n) => n.remove());
-    clone.querySelectorAll('input, textarea').forEach((n) => { n.removeAttribute('value'); n.textContent = ''; });
-    const walker = document.createTreeWalker(clone, NodeFilter.SHOW_TEXT);
-    const texts = [];
-    while (walker.nextNode()) texts.push(walker.currentNode);
-    for (const t of texts) {
-      const parent = t.parentElement;
-      const raw = t.textContent.trim().replace(/[:：]$/, '').trim();
-      const keep = KEEP_WORDS.has(raw) || (parent && KEEP_TEXT.has(parent.tagName) && !parent.closest('td') && !/\d{3,}/.test(raw));
-      if (!t.textContent.trim()) continue;
-      t.textContent = keep ? t.textContent.trim().slice(0, 40) : '•';
-    }
-    // نحذف الخصائص اللي ممكن تحمل بيانات
-    clone.querySelectorAll('*').forEach((el) => {
-      for (const attr of [...el.attributes]) {
-        if (/^(title|alt|href|data-(?!testid|test|col|field|name))/i.test(attr.name)) el.removeAttribute(attr.name);
-      }
-    });
-    return clone.outerHTML;
-  }, keepWords);
-  if (process.env.MASAR_PRINT_STRUCTURE && /orders|details/.test(name)) {
-    // يطبع جزء الهيكل حول أول بطاقة في السجل (القيم كلها ممسوحة بـ •)
-    const at = skeleton.search(/عرض التفاصيل|إخفاء التفاصيل/);
-    const from = Math.max(0, at - 3500);
-    console.log(`----- هيكل ${name} (toggle at ${at}) -----`);
-    console.log(at < 0 ? skeleton.slice(-6000) : skeleton.slice(from, at + 4500));
-    console.log('----- نهاية الهيكل -----');
-  }
-  const file = path.join(DEBUG_DIR, `${name}.html`);
-  await fs.writeFile(file, `<!-- URL path: ${new URL(page.url()).pathname} -->\n${skeleton}`);
-  log(`حُفظ هيكل الصفحة (بدون بيانات): debug/${name}.html`);
-}
-
-// ---------- رمز التحقق عبر GitHub Issue ----------
-async function gh(apiPath, opts = {}) {
-  const repo = need('GITHUB_REPOSITORY');
-  const res = await fetch(`https://api.github.com/repos/${repo}${apiPath}`, {
-    ...opts,
-    headers: {
-      Authorization: `Bearer ${need('GITHUB_TOKEN')}`,
-      Accept: 'application/vnd.github+json',
-      'Content-Type': 'application/json',
-    },
-  });
-  if (!res.ok) throw new Error(`GitHub API ${res.status}: ${await res.text()}`);
-  return res.json();
-}
-
-async function askForOtp() {
-  const owner = process.env.GITHUB_REPOSITORY_OWNER || '';
-  const minutes = config.otp.waitMinutes || 8;
-  const issue = await gh('/issues', {
-    method: 'POST',
-    body: JSON.stringify({
-      title: '🔐 مِسَار يحتاج رمز التحقق من فنار',
-      body: `${owner ? `@${owner} ` : ''}فنار طلب رمز تحقق.\n\nاكتب الرمز اللي وصلك **كتعليق هنا** خلال ${minutes} دقائق، والأداة تكمل لحالها.`,
-    }),
-  });
-  log(`أُنشئت تذكرة لطلب الرمز: #${issue.number}`);
-  const deadline = Date.now() + minutes * 60_000;
-  try {
-    while (Date.now() < deadline) {
-      await sleep(10_000);
-      const comments = await gh(`/issues/${issue.number}/comments`);
-      for (const c of comments) {
-        if (!['OWNER', 'MEMBER', 'COLLABORATOR'].includes(c.author_association)) continue;
-        const m = toLatinDigits(c.body).match(/\b\d{4,8}\b/);
-        if (m) return m[0];
-      }
-    }
-    throw new Error('ما وصل رمز التحقق في الوقت المحدد.');
-  } finally {
-    await gh(`/issues/${issue.number}`, { method: 'PATCH', body: JSON.stringify({ state: 'closed' }) }).catch(() => {});
-  }
-}
-
-// ---------- إغلاق النوافذ المنبثقة (مثل إعلان الإصدار الجديد في فنار) اللي تغطي الصفحة وتمنع الضغط ----------
-async function dismissOverlays(page) {
-  try {
-    const dialogs = page.locator('[role="dialog"][aria-modal="true"], .release-announce').filter({ visible: true });
-    if (!(await dialogs.count())) return;
-    const close = dialogs.first().getByRole('button', { name: /إغلاق|اغلاق|حسنا|حسناً|تم|فهمت|تخطي|تخطّي|لاحقا|لاحقاً|متابعة|close|ok|got it|skip|dismiss|×|✕/i }).first();
-    if (await close.count()) await close.click({ timeout: 3000 }).catch(() => {});
-    await page.keyboard.press('Escape').catch(() => {});
-    await sleep(300);
-    // إذا لسا موجودة نخفيها (ما نحذفها، لأن حذفها يخرّب صفحة فنار)
-    const removed = await page.evaluate(() => {
-      let n = 0;
-      document.querySelectorAll('[role="dialog"][aria-modal="true"], .release-announce').forEach((el) => {
-        const st = getComputedStyle(el);
-        if (st.display !== 'none' && (st.position === 'fixed' || el.classList.contains('release-announce'))) {
-          el.style.setProperty('display', 'none', 'important');
-          el.style.setProperty('pointer-events', 'none', 'important');
-          n++;
-        }
-      });
-      document.body.style.overflow = '';
-      document.documentElement.style.overflow = '';
-      return n;
-    });
-    log(`أغلقنا نافذة منبثقة تغطي الصفحة${removed ? ` (${removed})` : ''}.`);
-  } catch { /* تجاهل */ }
-}
-
-// ---------- الدخول ----------
-async function firstVisible(page, selector, timeout) {
-  const loc = page.locator(selector).filter({ visible: true }).first();
-  await loc.waitFor({ state: 'visible', timeout });
-  return loc;
-}
-
-// يضغط زر الإرسال: أولاً حسب الإعدادات، بعدين حسب النص المكتوب على الزر، وأخيراً Enter
-async function submitForm(page, selector, field) {
-  await dismissOverlays(page);
-  const byCss = page.locator(selector).filter({ visible: true }).first();
-  if (await byCss.count()) return byCss.click();
-  const byText = page.getByRole('button', { name: /دخول|تسجيل|متابعة|تحقق|تأكيد|إرسال|login|log in|sign in|submit|continue|verify/i })
-    .filter({ visible: true }).first();
-  if (await byText.count()) return byText.click();
-  log('ما لقيت زر الدخول، نضغط Enter.');
-  return field.press('Enter');
-}
-
-async function login(page) {
-  log('فتح صفحة الدخول…');
-  await page.goto(config.loginUrl, { waitUntil: 'domcontentloaded' });
-  await page.waitForLoadState('networkidle').catch(() => {});
-  await dumpStructure(page, '1-login');
-  const loginHref = page.url();
-
-  await (await firstVisible(page, config.login.username, 30_000)).fill(need('FANAR_USER'));
-  const pass = await firstVisible(page, config.login.password, 10_000);
-  await pass.fill(need('FANAR_PASS'));
-  await submitForm(page, config.login.submit, pass);
-
-  const loggedIn = config.login.loggedInSelector
-    ? page.locator(config.login.loggedInSelector).first().waitFor({ timeout: 45_000 })
-    : page.waitForURL((u) => u.href !== loginHref, { timeout: 45_000 });
-
-  const result = await Promise.any([
-    loggedIn.then(() => 'ok'),
-    page.locator(config.otp.input).filter({ visible: true }).first().waitFor({ timeout: 45_000 }).then(() => 'otp'),
-  ]).catch(() => 'fail');
-
-  if (result === 'fail') {
-    await dumpStructure(page, '1b-login-failed');
-    throw new Error('فشل تسجيل الدخول. تأكد من اسم المستخدم وكلمة المرور، أو شغّل وضع الفحص.');
-  }
-  if (result === 'otp') {
-    log('فنار طلب رمز تحقق…');
-    await dumpStructure(page, '1c-otp');
-    const code = await askForOtp();
-    const otpField = await firstVisible(page, config.otp.input, 10_000);
-    await otpField.fill(code);
-    await submitForm(page, config.otp.submit, otpField);
-    await page.waitForLoadState('networkidle').catch(() => {});
-    await sleep(3000);
-  }
-  log('تم الدخول.');
-}
 
 // ---------- قراءة بطاقات أوامر الصرف ----------
 const O = config.orders;
@@ -448,67 +267,62 @@ async function buildData(all, isMaint) {
   log(`تم: ${rows.length} أمر صرف (${rows.filter((r) => r.m).length} صيانة، ${withStages} فيها مراحل الاعتماد)${pass ? '، مشفّرة بكلمة مرور' : ''}.`);
 }
 
-// ---------- حفظ جلسة الدخول (مشفّرة بكلمة المرور) عشان ما يُطلب رمز التحقق كل مرة ----------
-const SESSION_FILE = path.join(ROOT, '.masar-session.enc');
-const sessionKey = () => crypto.scryptSync(need('FANAR_PASS'), 'masar-session-v1', 32);
-
-async function loadSession() {
-  try {
-    const box = JSON.parse(await fs.readFile(SESSION_FILE, 'utf8'));
-    const d = crypto.createDecipheriv('aes-256-gcm', sessionKey(), Buffer.from(box.iv, 'base64'));
-    d.setAuthTag(Buffer.from(box.tag, 'base64'));
-    return JSON.parse(Buffer.concat([d.update(Buffer.from(box.data, 'base64')), d.final()]).toString('utf8'));
-  } catch {
-    return null;
+// ---------- حفظ الأوامر في Supabase وربط كل أمر بشركته ----------
+async function syncSupabase(sb, rows) {
+  const companies = ok(await sb.from('companies').select('id, fanar_name'), 'companies');
+  const keys = companies.map((c) => ({ id: c.id, key: normCompany(c.fanar_name || '') })).filter((c) => c.key);
+  const now = new Date().toISOString();
+  let linked = 0;
+  const recs = rows.filter((r) => r.no).map((r) => {
+    const k = normCompany(r.company || '');
+    const hit = k ? keys.find((c) => k === c.key || k.includes(c.key)) : null;
+    if (hit) linked++;
+    return { ...r, company_id: hit ? hit.id : null, synced_at: now };
+  });
+  for (let i = 0; i < recs.length; i += 200) {
+    ok(await sb.from('orders').upsert(recs.slice(i, i + 200), { onConflict: 'no' }), 'orders upsert');
   }
+  log(`Supabase: ${recs.length} أمر صرف، منها ${linked} مربوطة بشركات مسجّلة.`);
 }
 
-async function saveSession(context) {
-  const iv = crypto.randomBytes(12);
-  const c = crypto.createCipheriv('aes-256-gcm', sessionKey(), iv);
-  const data = Buffer.concat([c.update(JSON.stringify(await context.storageState()), 'utf8'), c.final()]);
-  await fs.writeFile(SESSION_FILE, JSON.stringify({ iv: iv.toString('base64'), tag: c.getAuthTag().toString('base64'), data: data.toString('base64') }));
-}
-
-async function onLoginPage(page) {
-  if (/\/login\b/i.test(new URL(page.url()).pathname)) return true;
-  return (await page.locator(config.login.password).filter({ visible: true }).count()) > 0;
+// ---------- قائمة الدور من نموذج «أمر صرف جديد» (للقائمة المنسدلة في مِسَار) ----------
+async function syncHouses(sb, page) {
+  if (!config.newOrderUrl || /ضع/.test(config.newOrderUrl)) return;
+  try {
+    await page.goto(config.newOrderUrl, { waitUntil: 'domcontentloaded' });
+    await page.waitForLoadState('networkidle').catch(() => {});
+    await sleep(1500);
+    await dismissOverlays(page);
+    const leafTexts = () => page.evaluate(() => [...document.querySelectorAll('body *')]
+      .filter((e) => !e.children.length).map((e) => (e.textContent || '').trim()).filter((t) => t && t.length < 80));
+    const before = new Set(await leafTexts());
+    await page.getByPlaceholder(config.newOrder.housePlaceholder).first().click();
+    await sleep(1500);
+    const after = await leafTexts();
+    const houses = [...new Set(after.filter((t) => !before.has(t) && /^(دار|إدارة|ادارة|حي|مركز|مجمع)/.test(t)))];
+    if (houses.length < 3) { log(`قائمة الدور: ما انقرأت (${houses.length}).`); return; }
+    const now = new Date().toISOString();
+    ok(await sb.from('houses').upsert(houses.map((name) => ({ name, updated_at: now })), { onConflict: 'name' }), 'houses');
+    log(`قائمة الدور: ${houses.length}.`);
+    await page.keyboard.press('Escape').catch(() => {});
+  } catch (e) {
+    log(`قائمة الدور: تعذّر قراءتها (${e.message.slice(0, 80)}).`);
+  }
 }
 
 // ---------- التشغيل ----------
 const browser = await chromium.launch({ headless: true });
 try {
-  const saved = process.env.MASAR_FRESH_LOGIN ? null : await loadSession();
-  const newContext = (state) => browser.newContext({
-    locale: 'ar-SA', timezoneId: 'Asia/Riyadh', viewport: { width: 1400, height: 900 }, ...(state ? { storageState: state } : {}),
-  });
-  let context = await newContext(saved);
-  let page = await context.newPage();
-  let needLogin = !process.env.MASAR_SKIP_LOGIN;
-  let usedSaved = false;
-  if (saved && needLogin) {
-    await page.goto(config.ordersUrl, { waitUntil: 'domcontentloaded' });
-    await page.waitForLoadState('networkidle').catch(() => {});
-    await sleep(2000);
-    needLogin = await onLoginPage(page);
-    usedSaved = !needLogin;
-    log(needLogin ? 'الجلسة المحفوظة انتهت، ندخل من جديد.' : 'دخلنا بالجلسة المحفوظة بدون رمز تحقق.');
-  }
-  if (needLogin) await login(page);
-  await saveSession(context);
+  const s = await openFanar(browser, config.ordersUrl);
   let all;
   try {
-    all = await readAllOrders(page);
+    all = await readAllOrders(s.page);
   } catch (err) {
     // الجلسة القديمة أحياناً تفتح الصفحة بس ما تفتح التفاصيل: ندخل من جديد ونعيد مرة وحدة
-    if (!usedSaved || !/عرض التفاصيل/.test(err.message)) throw err;
+    if (!s.usedSaved || !/عرض التفاصيل/.test(err.message)) throw err;
     log('الجلسة المحفوظة قديمة وما تفتح التفاصيل، ندخل من جديد…');
-    await context.close();
-    context = await newContext(null);
-    page = await context.newPage();
-    await login(page);
-    await saveSession(context);
-    all = await readAllOrders(page);
+    await s.relogin();
+    all = await readAllOrders(s.page);
   }
   if (!all.length) throw new Error('ما انقرأ أي أمر صرف — ما راح نحدّث الصفحة عشان ما تنمسح البيانات القديمة.');
   const only = config.onlyMaintenance;
@@ -517,7 +331,19 @@ try {
     const v = normText(o[only?.field || 'description']);
     return !!v && wanted.some((w) => v.includes(w));
   };
-  await buildData(all, isMaint);
+  const sb = await supa();
+  if (sb) {
+    const rows = all.map((o) => ({
+      no: o.orderNo, company: o.company, amount: o.amount, description: o.description, department: o.department,
+      status: o.status, updated: o.updated, submitted: o.submitted, m: isMaint(o), stages: o.stages || [],
+    }));
+    await syncSupabase(sb, rows);
+    await syncHouses(sb, s.page);
+    // ما ننشر ملف بيانات عام: البيانات صارت في Supabase وكل شركة تشوف حقها بس
+    await fs.rm(OUT, { force: true });
+  } else {
+    await buildData(all, isMaint);
+  }
 } catch (err) {
   console.error('[مسار] خطأ:', err.message);
   process.exitCode = 1;

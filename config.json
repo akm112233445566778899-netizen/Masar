@@ -2,7 +2,7 @@
   "loginUrl": "https://fanar.gqb.org.sa/login",
   "ordersUrl": "https://fanar.gqb.org.sa/finance/orders/requests",
   "newOrderUrl": "https://fanar.gqb.org.sa/finance/orders/new",
-  "siteUrl": "https://akm112233445566778899-netizen.github.io/Masar/",
+  "siteUrl": "https://akm112233445566778899-netizen.github.io/Masar/app.html",
   "supabaseUrl": "https://aowgomptpfkzlvwcurpd.supabase.co",
   "login": {
     "username": "input[type=email], input[name*=user i], input[name*=email i], input[id*=user i], input[type=text]",

@@ -118,12 +118,16 @@ async function dismissOverlays(page) {
     if (await close.count()) await close.click({ timeout: 3000 }).catch(() => {});
     await page.keyboard.press('Escape').catch(() => {});
     await sleep(300);
-    // إذا لسا موجودة نشيلها من الصفحة
+    // إذا لسا موجودة نخفيها (ما نحذفها، لأن حذفها يخرّب صفحة فنار)
     const removed = await page.evaluate(() => {
       let n = 0;
       document.querySelectorAll('[role="dialog"][aria-modal="true"], .release-announce').forEach((el) => {
         const st = getComputedStyle(el);
-        if (st.position === 'fixed' || el.classList.contains('release-announce')) { el.remove(); n++; }
+        if (st.display !== 'none' && (st.position === 'fixed' || el.classList.contains('release-announce'))) {
+          el.style.setProperty('display', 'none', 'important');
+          el.style.setProperty('pointer-events', 'none', 'important');
+          n++;
+        }
       });
       document.body.style.overflow = '';
       document.documentElement.style.overflow = '';

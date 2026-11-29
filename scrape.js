@@ -433,22 +433,38 @@ async function onLoginPage(page) {
 // ---------- التشغيل ----------
 const browser = await chromium.launch({ headless: true });
 try {
-  const saved = await loadSession();
-  const context = await browser.newContext({
-    locale: 'ar-SA', timezoneId: 'Asia/Riyadh', viewport: { width: 1400, height: 900 }, ...(saved ? { storageState: saved } : {}),
+  const saved = process.env.MASAR_FRESH_LOGIN ? null : await loadSession();
+  const newContext = (state) => browser.newContext({
+    locale: 'ar-SA', timezoneId: 'Asia/Riyadh', viewport: { width: 1400, height: 900 }, ...(state ? { storageState: state } : {}),
   });
-  const page = await context.newPage();
+  let context = await newContext(saved);
+  let page = await context.newPage();
   let needLogin = !process.env.MASAR_SKIP_LOGIN;
+  let usedSaved = false;
   if (saved && needLogin) {
     await page.goto(config.ordersUrl, { waitUntil: 'domcontentloaded' });
     await page.waitForLoadState('networkidle').catch(() => {});
     await sleep(2000);
     needLogin = await onLoginPage(page);
+    usedSaved = !needLogin;
     log(needLogin ? 'الجلسة المحفوظة انتهت، ندخل من جديد.' : 'دخلنا بالجلسة المحفوظة بدون رمز تحقق.');
   }
   if (needLogin) await login(page);
   await saveSession(context);
-  const all = await readAllOrders(page);
+  let all;
+  try {
+    all = await readAllOrders(page);
+  } catch (err) {
+    // الجلسة القديمة أحياناً تفتح الصفحة بس ما تفتح التفاصيل: ندخل من جديد ونعيد مرة وحدة
+    if (!usedSaved || !/عرض التفاصيل/.test(err.message)) throw err;
+    log('الجلسة المحفوظة قديمة وما تفتح التفاصيل، ندخل من جديد…');
+    await context.close();
+    context = await newContext(null);
+    page = await context.newPage();
+    await login(page);
+    await saveSession(context);
+    all = await readAllOrders(page);
+  }
   if (!all.length) throw new Error('ما انقرأ أي أمر صرف — ما راح نحدّث الصفحة عشان ما تنمسح البيانات القديمة.');
   const only = config.onlyMaintenance;
   const wanted = (only?.contains || []).map(normText);

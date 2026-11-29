@@ -109,6 +109,30 @@ async function askForOtp() {
   }
 }
 
+// ---------- إغلاق النوافذ المنبثقة (مثل إعلان الإصدار الجديد في فنار) اللي تغطي الصفحة وتمنع الضغط ----------
+async function dismissOverlays(page) {
+  try {
+    const dialogs = page.locator('[role="dialog"][aria-modal="true"], .release-announce').filter({ visible: true });
+    if (!(await dialogs.count())) return;
+    const close = dialogs.first().getByRole('button', { name: /إغلاق|اغلاق|حسنا|حسناً|تم|فهمت|تخطي|تخطّي|لاحقا|لاحقاً|متابعة|close|ok|got it|skip|dismiss|×|✕/i }).first();
+    if (await close.count()) await close.click({ timeout: 3000 }).catch(() => {});
+    await page.keyboard.press('Escape').catch(() => {});
+    await sleep(300);
+    // إذا لسا موجودة نشيلها من الصفحة
+    const removed = await page.evaluate(() => {
+      let n = 0;
+      document.querySelectorAll('[role="dialog"][aria-modal="true"], .release-announce').forEach((el) => {
+        const st = getComputedStyle(el);
+        if (st.position === 'fixed' || el.classList.contains('release-announce')) { el.remove(); n++; }
+      });
+      document.body.style.overflow = '';
+      document.documentElement.style.overflow = '';
+      return n;
+    });
+    log(`أغلقنا نافذة منبثقة تغطي الصفحة${removed ? ` (${removed})` : ''}.`);
+  } catch { /* تجاهل */ }
+}
+
 // ---------- الدخول ----------
 async function firstVisible(page, selector, timeout) {
   const loc = page.locator(selector).filter({ visible: true }).first();
@@ -118,6 +142,7 @@ async function firstVisible(page, selector, timeout) {
 
 // يضغط زر الإرسال: أولاً حسب الإعدادات، بعدين حسب النص المكتوب على الزر، وأخيراً Enter
 async function submitForm(page, selector, field) {
+  await dismissOverlays(page);
   const byCss = page.locator(selector).filter({ visible: true }).first();
   if (await byCss.count()) return byCss.click();
   const byText = page.getByRole('button', { name: /دخول|تسجيل|متابعة|تحقق|تأكيد|إرسال|login|log in|sign in|submit|continue|verify/i })
@@ -239,10 +264,16 @@ async function dumpFirstDetails(page) {
 
 // "عرض التفاصيل" في فنار نص ما ينضغط؛ اللي ينضغط هو رأس البطاقة (role=button). نضغطه، وإذا ما فيه نضغط النص بالقوة
 async function clickToggle(t) {
+  await dismissOverlays(t.page());
   await t.scrollIntoViewIfNeeded({ timeout: 5000 }).catch(() => {});
   const header = t.locator('xpath=ancestor::*[@role="button" or self::button][1]');
-  if (await header.count()) return header.click({ timeout: 5000 });
-  return t.click({ timeout: 5000, force: true });
+  const target = (await header.count()) ? header : t;
+  try {
+    return await target.click({ timeout: 5000, force: target === t });
+  } catch {
+    await dismissOverlays(t.page());
+    return target.click({ timeout: 5000, force: true });
+  }
 }
 
 // يفتح تفاصيل كل بطاقة ويقرأ الخانات حسب عناوينها (مو حسب تصميم الصفحة)
@@ -345,6 +376,7 @@ async function readAllOrders(page) {
   await page.goto(config.ordersUrl, { waitUntil: 'domcontentloaded' });
   await page.waitForLoadState('networkidle').catch(() => {});
   await sleep(2000);
+  await dismissOverlays(page);
   await dumpStructure(page, '2-orders');
 
   const deadline = Date.now() + (O.maxMinutes || 20) * 60_000;
@@ -364,6 +396,7 @@ async function readAllOrders(page) {
 
   for (const tab of O.tabs || []) {
     if (Date.now() > deadline) { log('انتهى الوقت المسموح، نكمل باللي انقرأ.'); break; }
+    await dismissOverlays(page);
     const r = await clickTab(page, tab);
     if (!r.found) { log(`ما لقيت تبويب: ${tab}`); continue; }
     usedTabs = true;

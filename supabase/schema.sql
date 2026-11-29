@@ -12,6 +12,14 @@ create table if not exists public.companies (
   fanar_name text,                    -- الاسم مثل ما يطلع في «بيانات المستفيد» في فنار (للربط)
   email text unique,
   user_id uuid unique references auth.users(id) on delete set null,
+  initial_password text,              -- كلمة المرور المبدئية (تشوفها الإدارة وتعطيها للشركة)
+  invited_at timestamptz,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.admin_invites (   -- للخادم بس: إيميلات المدراء اللي توصلهم دعوة
+  email text primary key,
+  user_id uuid references auth.users(id) on delete set null,
   invited_at timestamptz,
   created_at timestamptz not null default now()
 );
@@ -55,16 +63,22 @@ create table if not exists public.orders (
 create index if not exists orders_company_idx on public.orders(company_id);
 create index if not exists requests_company_idx on public.requests(company_id);
 
--- ========== أدوات الصلاحيات ==========
-create or replace function public.is_admin() returns boolean
+-- ========== أدوات الصلاحيات (في مخطط خاص ما يطلع في الـ API) ==========
+create schema if not exists private;
+grant usage on schema private to authenticated;
+create or replace function private.is_admin() returns boolean
 language sql stable security definer set search_path = public as $$
   select exists (select 1 from public.admins where user_id = auth.uid());
 $$;
 
-create or replace function public.my_company() returns uuid
+create or replace function private.my_company() returns uuid
 language sql stable security definer set search_path = public as $$
   select id from public.companies where user_id = auth.uid();
 $$;
+revoke all on function private.is_admin() from public, anon;
+revoke all on function private.my_company() from public, anon;
+grant execute on function private.is_admin() to authenticated;
+grant execute on function private.my_company() to authenticated;
 
 -- ========== الخصوصية: كل شركة تشوف حقها بس، والمدير يشوف الكل ==========
 alter table public.admins enable row level security;
@@ -73,14 +87,15 @@ alter table public.houses enable row level security;
 alter table public.request_types enable row level security;
 alter table public.requests enable row level security;
 alter table public.orders enable row level security;
+alter table public.admin_invites enable row level security;
 
 drop policy if exists admins_self on public.admins;
 create policy admins_self on public.admins for select using (user_id = auth.uid());
 
 drop policy if exists companies_read on public.companies;
-create policy companies_read on public.companies for select using (user_id = auth.uid() or public.is_admin());
+create policy companies_read on public.companies for select using (user_id = auth.uid() or private.is_admin());
 drop policy if exists companies_admin_write on public.companies;
-create policy companies_admin_write on public.companies for all using (public.is_admin()) with check (public.is_admin());
+create policy companies_admin_write on public.companies for all using (private.is_admin()) with check (private.is_admin());
 
 drop policy if exists houses_read on public.houses;
 create policy houses_read on public.houses for select to authenticated using (true);
@@ -88,16 +103,16 @@ drop policy if exists types_read on public.request_types;
 create policy types_read on public.request_types for select to authenticated using (true);
 
 drop policy if exists requests_read on public.requests;
-create policy requests_read on public.requests for select using (company_id = public.my_company() or public.is_admin());
+create policy requests_read on public.requests for select using (company_id = private.my_company() or private.is_admin());
 drop policy if exists requests_insert on public.requests;
 create policy requests_insert on public.requests for insert with check (
-  company_id = public.my_company() and status = 'pending' and fanar_order_no is null
+  company_id = private.my_company() and status = 'pending' and fanar_order_no is null
 );
 drop policy if exists requests_admin_update on public.requests;
-create policy requests_admin_update on public.requests for update using (public.is_admin()) with check (public.is_admin());
+create policy requests_admin_update on public.requests for update using (private.is_admin()) with check (private.is_admin());
 
 drop policy if exists orders_read on public.orders;
-create policy orders_read on public.orders for select using (company_id = public.my_company() or public.is_admin());
+create policy orders_read on public.orders for select using (company_id = private.my_company() or private.is_admin());
 
 -- ========== ملفات الفواتير: مجلد لكل شركة، خاص ==========
 insert into storage.buckets (id, name, public, file_size_limit)
@@ -106,11 +121,11 @@ on conflict (id) do nothing;
 
 drop policy if exists invoices_upload on storage.objects;
 create policy invoices_upload on storage.objects for insert to authenticated with check (
-  bucket_id = 'invoices' and (storage.foldername(name))[1] = public.my_company()::text
+  bucket_id = 'invoices' and (storage.foldername(name))[1] = private.my_company()::text
 );
 drop policy if exists invoices_read on storage.objects;
 create policy invoices_read on storage.objects for select to authenticated using (
-  bucket_id = 'invoices' and ((storage.foldername(name))[1] = public.my_company()::text or public.is_admin())
+  bucket_id = 'invoices' and ((storage.foldername(name))[1] = private.my_company()::text or private.is_admin())
 );
 
 -- ========== أنواع الطلب (من نموذج فنار) ==========

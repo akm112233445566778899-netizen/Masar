@@ -12,14 +12,31 @@ import { supa, ok } from './supabase.js';
 
 const SITE_URL = process.env.MASAR_SITE_URL || config.siteUrl;
 
-// ---------- دعوة الشركات الجديدة (إيميل لاختيار كلمة المرور) ----------
-async function inviteCompanies(sb) {
-  const pending = ok(await sb.from('companies').select('id, email').is('user_id', null).not('email', 'is', null), 'companies');
-  for (const c of pending) {
-    const { data, error } = await sb.auth.admin.inviteUserByEmail(c.email, { redirectTo: SITE_URL });
-    if (error) { log(`دعوة شركة: تعذّرت (${error.message})`); continue; }
-    ok(await sb.from('companies').update({ user_id: data.user.id, invited_at: new Date().toISOString() }).eq('id', c.id), 'link user');
-    log('أُرسلت دعوة لشركة جديدة.');
+// ---------- الحسابات الجديدة ----------
+// الشركات: نسوي لها حساب بكلمة مرور مبدئية تشوفها الإدارة في مِسَار وتعطيها للشركة
+// (بريد Supabase المجاني ما يوصل إلا لأعضاء فريق المشروع، فما نعتمد على الإيميل للشركات)
+// المدير: يوصله رابط دعوة على إيميله (لأنه عضو في فريق Supabase)
+function randomPassword() {
+  const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnpqrstuvwxyz23456789';
+  return Array.from(crypto.getRandomValues(new Uint8Array(12)), (b) => chars[b % chars.length]).join('');
+}
+
+async function setupAccounts(sb) {
+  const companies = ok(await sb.from('companies').select('id, email').is('user_id', null).not('email', 'is', null), 'companies');
+  for (const c of companies) {
+    const password = randomPassword();
+    const { data, error } = await sb.auth.admin.createUser({ email: c.email, password, email_confirm: true });
+    if (error) { log(`حساب شركة: تعذّر (${error.message})`); continue; }
+    ok(await sb.from('companies').update({ user_id: data.user.id, initial_password: password, invited_at: new Date().toISOString() }).eq('id', c.id), 'link user');
+    log('انسوى حساب لشركة جديدة.');
+  }
+  const admins = ok(await sb.from('admin_invites').select('email').is('user_id', null), 'admin_invites');
+  for (const a of admins) {
+    const { data, error } = await sb.auth.admin.inviteUserByEmail(a.email, { redirectTo: SITE_URL });
+    if (error) { log(`دعوة المدير: تعذّرت (${error.message})`); continue; }
+    ok(await sb.from('admins').upsert({ user_id: data.user.id }), 'admins');
+    ok(await sb.from('admin_invites').update({ user_id: data.user.id, invited_at: new Date().toISOString() }).eq('email', a.email), 'admin link');
+    log('أُرسلت دعوة للمدير.');
   }
 }
 
@@ -32,7 +49,7 @@ const sb = await supa();
 if (!sb) { log('Supabase مو مربوط، ما فيه طلبات نرفعها.'); process.exit(0); }
 if (!config.newOrderUrl || /ضع/.test(config.newOrderUrl)) { log('رابط «أمر صرف جديد» مو موجود في config.json.'); process.exit(0); }
 
-await inviteCompanies(sb).catch((e) => log(`دعوات الشركات: ${e.message}`));
+await setupAccounts(sb).catch((e) => log(`الحسابات: ${e.message}`));
 
 const pending = ok(await sb.from('requests').select('*').eq('status', 'pending').order('created_at').limit(10), 'requests');
 if (!pending.length) { log('ما فيه طلبات جديدة.'); process.exit(0); }

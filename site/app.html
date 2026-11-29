@@ -80,7 +80,7 @@
       </svg>
     </div>
     <h1>مِسَار</h1>
-    <div class="who hidden" id="who"><b id="whoName"></b><button class="linkbtn" id="logout" type="button">تسجيل خروج</button></div>
+    <div class="who hidden" id="who"><b id="whoName"></b><button class="linkbtn" id="chpass" type="button">تغيير كلمة المرور</button> · <button class="linkbtn" id="logout" type="button">تسجيل خروج</button></div>
   </header>
 
   <!-- الدخول -->
@@ -99,7 +99,7 @@
   <!-- اختيار كلمة مرور (دعوة أو استرجاع) -->
   <section id="vSetPass" class="panel narrow hidden">
     <form id="fSetPass">
-      <p style="margin-top:0">أهلاً بك في مِسَار. اختر كلمة مرور لحسابك:</p>
+      <p style="margin-top:0">اختر كلمة مرور جديدة لحسابك:</p>
       <label for="newPass">كلمة المرور الجديدة</label>
       <input id="newPass" type="password" required minlength="8" autocomplete="new-password">
       <div class="hint">8 أحرف على الأقل.</div>
@@ -166,11 +166,11 @@
         </div>
         <label for="cFanar">الاسم في «بيانات المستفيد» بفنار</label>
         <input id="cFanar" required>
-        <div class="hint">يُستخدم لربط أوامر الصرف الموجودة في فنار بالشركة. توصلها دعوة على إيميلها خلال دقائق تختار فيها كلمة المرور.</div>
+        <div class="hint">يُستخدم لربط أوامر الصرف الموجودة في فنار بالشركة. خلال دقائق تطلع كلمة مرور مبدئية في الجدول تحت، أعطها للشركة مع رابط مِسَار.</div>
         <button class="btn" type="submit">إضافة</button>
         <p class="msg" id="cMsg"></p>
       </form>
-      <div class="panel" style="margin-top:12px; overflow-x:auto"><table><thead><tr><th>الشركة</th><th>الاسم في فنار</th><th>الإيميل</th><th>الحالة</th></tr></thead><tbody id="cList"></tbody></table></div>
+      <div class="panel" style="margin-top:12px; overflow-x:auto"><table><thead><tr><th>الشركة</th><th>الاسم في فنار</th><th>الإيميل</th><th>كلمة المرور المبدئية</th></tr></thead><tbody id="cList"></tbody></table></div>
     </div>
   </section>
 
@@ -224,6 +224,7 @@
     show('vSetPass', false);
     start();
   });
+  $('chpass').addEventListener('click', () => { show('vApp', false); show('vSetPass'); $('newPass').focus(); });
   $('logout').addEventListener('click', async () => { await sb.auth.signOut(); location.reload(); });
 
   async function boot() {
@@ -429,13 +430,13 @@
   async function loadCompanies() {
     const { data } = await sb.from('companies').select('*').order('created_at', { ascending: false });
     $('cList').innerHTML = (data || []).map((c) => `<tr><td>${esc(c.name)}</td><td>${esc(c.fanar_name || '')}</td><td dir="ltr">${esc(c.email || '')}</td>
-      <td>${c.user_id ? 'تم إرسال الدعوة' : 'بانتظار إرسال الدعوة'}</td></tr>`).join('') || '<tr><td colspan="4" class="empty">ما فيه شركات للحين.</td></tr>';
+      <td dir="ltr">${c.initial_password ? `<code>${esc(c.initial_password)}</code>` : (c.user_id ? '—' : 'تنسوى خلال دقائق…')}</td></tr>`).join('') || '<tr><td colspan="4" class="empty">ما فيه شركات للحين.</td></tr>';
   }
   $('fCompany').addEventListener('submit', async (e) => {
     e.preventDefault();
     const { error } = await sb.from('companies').insert({ name: $('cName').value.trim(), fanar_name: $('cFanar').value.trim(), email: $('cEmail').value.trim().toLowerCase() });
     $('cMsg').className = `msg ${error ? 'err' : 'ok'}`;
-    $('cMsg').textContent = error ? `تعذّرت الإضافة: ${error.message}` : 'انضافت ✓ توصلها دعوة على الإيميل خلال دقائق.';
+    $('cMsg').textContent = error ? `تعذّرت الإضافة: ${error.message}` : 'انضافت ✓ كلمة المرور المبدئية تطلع في الجدول خلال دقائق.';
     if (!error) { $('fCompany').reset(); loadCompanies(); }
   });
 

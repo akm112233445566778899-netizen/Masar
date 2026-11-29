@@ -53,6 +53,14 @@ async function dumpStructure(page, name) {
     });
     return clone.outerHTML;
   }, keepWords);
+  if (process.env.MASAR_PRINT_STRUCTURE && /orders|details/.test(name)) {
+    // يطبع جزء الهيكل حول أول بطاقة في السجل (القيم كلها ممسوحة بـ •)
+    const at = skeleton.search(/عرض التفاصيل|إخفاء التفاصيل/);
+    const from = Math.max(0, at - 3500);
+    console.log(`----- هيكل ${name} (toggle at ${at}) -----`);
+    console.log(at < 0 ? skeleton.slice(-6000) : skeleton.slice(from, at + 4500));
+    console.log('----- نهاية الهيكل -----');
+  }
   const file = path.join(DEBUG_DIR, `${name}.html`);
   await fs.writeFile(file, `<!-- URL path: ${new URL(page.url()).pathname} -->\n${skeleton}`);
   log(`حُفظ هيكل الصفحة (بدون بيانات): debug/${name}.html`);

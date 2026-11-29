@@ -60,6 +60,7 @@ jobs:
           MASAR_ADMIN_PASS: ${{ secrets.MASAR_ADMIN_PASS }}
           GITHUB_TOKEN: ${{ github.token }}
           MASAR_DEBUG: ${{ inputs.debug && '1' || '' }}
+          MASAR_PRINT_STRUCTURE: ${{ inputs.debug && '1' || '' }}
 
       - name: حفظ جلسة الدخول
         if: always() && hashFiles('.masar-session.enc') != ''

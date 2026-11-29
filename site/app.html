@@ -122,14 +122,19 @@
         <input id="q" type="search" placeholder="ابحث بالمبلغ أو اسم المستفيد أو رقم المعاملة…" autocomplete="off">
         <div class="hint" id="qHint"></div>
       </div>
-      <div class="meta"><span id="ordersCount"></span><span id="ordersUpdated"></span></div>
+      <div class="meta"><span id="ordersCount"></span><span><span id="ordersUpdated"></span> · <button class="linkbtn" id="ordersRefresh" type="button">تحديث</button></span></div>
       <div class="list" id="ordersList"></div>
     </div>
 
     <div id="tNew" class="tab hidden">
       <form id="fNew" class="panel">
+        <div id="companyRow" class="hidden">
+          <label for="company">الشركة</label>
+          <select id="company"><option value="">اختر الشركة…</option></select>
+        </div>
         <label for="house">الدار أو إدارة الدور</label>
-        <select id="house" required><option value="">اختر الدار…</option></select>
+        <input id="house" list="housesList" required placeholder="اكتب أو اختر اسم الدار مثل ما هو في فنار" autocomplete="off">
+        <datalist id="housesList"></datalist>
         <label for="rtype">نوع الطلب</label>
         <select id="rtype" required></select>
         <label for="desc">بيانات الصرف</label>
@@ -206,6 +211,7 @@
   const me = { user: null, admin: false, company: null };
   let orders = [];
   let types = [];
+  let companies = [];
 
   // ---------- الدخول ----------
   $('fLogin').addEventListener('submit', async (e) => {
@@ -256,7 +262,7 @@
   // ---------- التبويبات ----------
   function buildTabs() {
     const tabs = me.admin
-      ? [['tOrders', 'كل أوامر الصرف'], ['tReqs', 'طلبات الشركات'], ['tCompanies', 'الشركات']]
+      ? [['tOrders', 'كل أوامر الصرف'], ['tNew', 'رفع أمر صرف'], ['tReqs', 'طلبات الشركات'], ['tCompanies', 'الشركات']]
       : [['tOrders', 'أوامر الصرف'], ['tNew', 'رفع أمر صرف'], ['tReqs', 'طلباتي']];
     $('tabs').innerHTML = tabs.map(([id, t], i) => `<button type="button" data-tab="${id}" class="${i ? '' : 'on'}">${t}</button>`).join('');
     $('tabs').querySelectorAll('button').forEach((b) => b.addEventListener('click', () => openTab(b.dataset.tab)));
@@ -266,6 +272,7 @@
     document.querySelectorAll('.tab').forEach((t) => t.classList.add('hidden'));
     show(id);
     $('tabs').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.tab === id));
+    if (id === 'tOrders') loadOrders();
     if (id === 'tNew') prepareForm();
     if (id === 'tReqs') loadRequests();
     if (id === 'tCompanies') loadCompanies();
@@ -281,12 +288,15 @@
       all.push(...data);
       if (data.length < 1000) break;
     }
+    if (!all.length) { orders = []; $('ordersUpdated').textContent = ''; $('ordersCount').textContent = ''; $('ordersList').innerHTML = '<div class="empty">أوامر الصرف للحين ما وصلت من فنار. تتحدث كل ساعة، أو اضغط «تحديث».</div>'; return; }
     orders = all.map((r) => ({ ...r, _c: normCompany(r.company), _a: normAmount(r.amount), _no: toLatinDigits(r.no || '') }));
     const last = orders.reduce((m, r) => (r.synced_at > m ? r.synced_at : m), '');
     $('ordersUpdated').textContent = last ? `آخر تحديث من فنار: ${fmtDate(last)}` : '';
     renderOrders();
   }
   $('q').addEventListener('input', renderOrders);
+  $('ordersRefresh').addEventListener('click', loadOrders);
+  setInterval(() => { if (!document.hidden && !$('tOrders').classList.contains('hidden')) loadOrders(); }, 5 * 60 * 1000);
 
   function searchOrders() {
     const raw = $('q').value.trim();
@@ -341,11 +351,21 @@
         sb.from('request_types').select('*').order('code'),
       ]);
       types = t || [];
-      $('house').insertAdjacentHTML('beforeend', (h || []).map((x) => `<option>${esc(x.name)}</option>`).join(''));
+      $('housesList').innerHTML = (h || []).map((x) => `<option value="${esc(x.name)}"></option>`).join('');
+      if (me.admin) {
+        const { data: cs } = await sb.from('companies').select('id, name, fanar_name').order('name');
+        companies = cs || [];
+        $('company').insertAdjacentHTML('beforeend', companies.map((c) => `<option value="${c.id}">${esc(c.name)}</option>`).join(''));
+        show('companyRow'); $('company').required = true;
+      }
       $('rtype').innerHTML = types.map((x) => `<option value="${esc(x.code)}"${x.code === '3130008' ? ' selected' : ''}>${esc(x.name)} - ${esc(x.code)}</option>`).join('');
     }
-    if (!$('benef').value) $('benef').value = me.company.fanar_name || me.company.name;
+    if (!me.admin && !$('benef').value) $('benef').value = me.company.fanar_name || me.company.name;
   }
+  $('company').addEventListener('change', () => {
+    const c = companies.find((x) => x.id === $('company').value);
+    if (c) $('benef').value = c.fanar_name || c.name;
+  });
 
   const safeName = (n) => {
     const ext = (n.match(/\.[a-z0-9]{1,5}$/i) || [''])[0].toLowerCase();
@@ -359,25 +379,27 @@
     if (files.length > 5) return msg('الحد الأقصى 5 ملفات.', 'err');
     if (files.reduce((s, f) => s + f.size, 0) > 4 * 1024 * 1024) return msg('مجموع الملفات أكبر من 4MB.', 'err');
     if (!files.length) return msg('أرفق الفاتورة.', 'err');
+    const companyId = me.admin ? $('company').value : me.company.id;
+    if (!companyId) return msg('اختر الشركة.', 'err');
     const btn = $('sendBtn'); btn.disabled = true;
     try {
       const id = crypto.randomUUID();
       const paths = [];
       for (const f of files) {
         msg(`جاري رفع الملفات (${paths.length + 1}/${files.length})…`);
-        const p = `${me.company.id}/${id}/${safeName(f.name)}`;
+        const p = `${companyId}/${id}/${safeName(f.name)}`;
         const { error } = await sb.storage.from('invoices').upload(p, f, { contentType: f.type || 'application/octet-stream' });
         if (error) throw new Error('تعذّر رفع الملف: ' + error.message);
         paths.push(p);
       }
       msg('جاري حفظ الطلب…');
       const { error } = await sb.from('requests').insert({
-        id, company_id: me.company.id, house: $('house').value, request_type: $('rtype').value,
+        id, company_id: companyId, house: $('house').value, request_type: $('rtype').value,
         description: $('desc').value.trim(), beneficiary: $('benef').value.trim(), amount: Number($('amt').value), files: paths,
       });
       if (error) throw new Error(error.message);
       $('fNew').reset(); prepareForm();
-      msg('تم استلام طلبك ✓ بيُرفع لفنار خلال دقائق، وتقدر تتابعه في «طلباتي».', 'ok');
+      msg(`تم استلام الطلب ✓ بيُرفع لفنار خلال دقائق، وتقدر تتابعه في «${me.admin ? 'طلبات الشركات' : 'طلباتي'}».`, 'ok');
     } catch (err) {
       msg(err.message, 'err');
     } finally {

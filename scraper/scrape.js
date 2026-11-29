@@ -293,6 +293,15 @@ async function syncHouses(sb, page) {
     await page.waitForLoadState('networkidle').catch(() => {});
     await sleep(1500);
     await dismissOverlays(page);
+    const input = page.getByPlaceholder(config.newOrder.housePlaceholder).first();
+    await input.waitFor({ timeout: 20_000 });
+    const listed = await input.evaluate((el) => (el.list ? [...el.list.options].map((o) => (o.value || o.textContent).trim()).filter(Boolean) : null));
+    if (listed && listed.length) {
+      const now0 = new Date().toISOString();
+      ok(await sb.from('houses').upsert([...new Set(listed)].map((name) => ({ name, updated_at: now0 })), { onConflict: 'name' }), 'houses');
+      log(`قائمة الدور: ${new Set(listed).size}.`);
+      return;
+    }
     const leafTexts = () => page.evaluate(() => [...document.querySelectorAll('body *')]
       .filter((e) => !e.children.length).map((e) => (e.textContent || '').trim()).filter((t) => t && t.length < 80));
     const before = new Set(await leafTexts());

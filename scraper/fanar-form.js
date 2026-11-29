@@ -6,6 +6,17 @@ const N = config.newOrder;
 // ---------- تعبئة النموذج ----------
 async function pickHouse(page, house) {
   const input = page.getByPlaceholder(N.housePlaceholder).first();
+  // قائمة الدور في فنار ممكن تكون datalist (قائمة المتصفح) أو قائمة داخل الصفحة
+  const listed = await input.evaluate((el) => (el.list ? [...el.list.options].map((o) => (o.value || o.textContent).trim()) : null));
+  if (listed) {
+    if (!listed.includes(house)) throw new Error(`الدار «${house}» مو موجودة في قائمة فنار`);
+    await input.click();
+    await input.fill(house);
+    await input.dispatchEvent('change');
+    await input.press('Tab');
+    await sleep(1500);
+    return;
+  }
   await input.click();
   await input.fill(house);
   await sleep(800);

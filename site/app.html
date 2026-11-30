@@ -70,6 +70,12 @@
   th, td { text-align: right; padding: 8px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
   th { color: var(--muted); font-weight: 500; }
   .hidden { display: none !important; }
+  .bell { position: relative; background: #fff; border: 1px solid var(--line); border-radius: 12px; width: 42px; height: 42px; cursor: pointer; font-size: 20px; line-height: 1; flex: none; }
+  .bell .badge { position: absolute; top: -6px; left: -6px; min-width: 20px; height: 20px; padding: 0 5px; border-radius: 999px; background: var(--bad); color: #fff; font-size: 12px; font-weight: 700; display: grid; place-items: center; }
+  #toasts { position: fixed; bottom: 18px; left: 18px; right: 18px; display: grid; gap: 8px; justify-items: center; z-index: 50; pointer-events: none; }
+  .toast { pointer-events: auto; max-width: 460px; width: 100%; background: var(--ink); color: #fff; border-radius: 14px; padding: 12px 16px; box-shadow: 0 10px 30px rgba(0,0,0,.25); cursor: pointer; font-size: 15px; animation: tin .25s ease-out; }
+  .toast small { display: block; opacity: .75; margin-top: 2px; font-size: 13px; }
+  @keyframes tin { from { transform: translateY(12px); opacity: 0; } to { transform: none; opacity: 1; } }
 </style>
 </head>
 <body>
@@ -81,6 +87,7 @@
       </svg>
     </div>
     <h1>مِسَار</h1>
+    <button class="bell hidden" id="bell" type="button" title="التنبيهات" aria-label="التنبيهات">🔔<span class="badge hidden" id="bellCount"></span></button>
     <div class="who hidden" id="who"><b id="whoName"></b><button class="linkbtn" id="chpass" type="button">تغيير كلمة المرور</button> · <button class="linkbtn" id="logout" type="button">تسجيل خروج</button></div>
   </header>
 
@@ -192,6 +199,7 @@
   </section>
 
   <p id="loading" class="empty">جاري التحميل…</p>
+  <div id="toasts" aria-live="polite"></div>
 </main>
 
 <script type="module">
@@ -272,6 +280,7 @@
     show('who'); show('vApp');
     buildTabs();
     loadOrders();
+    startLive();
   }
 
   // ---------- التبويبات ----------
@@ -442,6 +451,8 @@
     const mine = data.filter(needsMe);
     const tabBtn = $('tabs').querySelector('[data-tab="tReqs"]');
     if (tabBtn && me.admin) tabBtn.textContent = `الطلبات${mine.length ? ` (${mine.length} بانتظارك)` : ''}`;
+    setBell(me.admin ? mine.length : data.filter((r) => isUnseen(r)).length);
+    if (!me.admin && !countOnly) markSeen(data);
     if (countOnly) return;
     if (!types.length) { const { data: t } = await sb.from('request_types').select('*'); types = t || []; }
     const typeName = Object.fromEntries(types.map((t) => [t.code, t.name]));
@@ -495,6 +506,97 @@
       if (error) { alert('تعذّر فتح الملف'); return; }
       window.open(data.signedUrl, '_blank', 'noopener');
     }));
+  }
+
+
+  // ---------- التنبيهات داخل مِسَار ----------
+  const seenKey = () => `masar-seen-${me.user.id}`;
+  const getSeen = () => { try { return JSON.parse(localStorage.getItem(seenKey()) || '{}'); } catch { return {}; } };
+  const isUnseen = (r) => { const s = getSeen()[r.id]; return s !== undefined && s !== r.status; };
+  function markSeen(rows) {
+    try { localStorage.setItem(seenKey(), JSON.stringify(Object.fromEntries(rows.map((r) => [r.id, r.status])))); } catch { /* تجاهل */ }
+    setBell(0);
+  }
+  function rememberIfNew(rows) {
+    try {
+      const seen = getSeen(); let changed = false;
+      for (const r of rows) if (!(r.id in seen)) { seen[r.id] = r.status; changed = true; }
+      if (changed) localStorage.setItem(seenKey(), JSON.stringify(seen));
+    } catch { /* تجاهل */ }
+  }
+  function setBell(n) {
+    show('bell');
+    $('bellCount').textContent = n > 99 ? '99+' : String(n);
+    $('bellCount').classList.toggle('hidden', !n);
+    document.title = `${n ? `(${n}) ` : ''}مِسَار | أوامر الصرف`;
+  }
+  $('bell').addEventListener('click', () => { openTab('tReqs'); askNotifyPermission(); });
+
+  function beep() {
+    try {
+      const ctx = new (window.AudioContext || window.webkitAudioContext)();
+      [0, 0.18].forEach((t, i) => {
+        const o = ctx.createOscillator(); const g = ctx.createGain();
+        o.frequency.value = i ? 880 : 660; o.connect(g); g.connect(ctx.destination);
+        g.gain.setValueAtTime(0.12, ctx.currentTime + t); g.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + t + 0.25);
+        o.start(ctx.currentTime + t); o.stop(ctx.currentTime + t + 0.26);
+      });
+    } catch { /* تجاهل */ }
+  }
+  function askNotifyPermission() {
+    try { if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission(); } catch { /* تجاهل */ }
+  }
+  function toast(title, sub) {
+    const el = document.createElement('div');
+    el.className = 'toast';
+    el.innerHTML = `${esc(title)}${sub ? `<small>${esc(sub)}</small>` : ''}`;
+    el.addEventListener('click', () => { openTab('tReqs'); el.remove(); });
+    $('toasts').append(el);
+    setTimeout(() => el.remove(), 12000);
+    beep();
+    try {
+      if (document.hidden && 'Notification' in window && Notification.permission === 'granted') {
+        const n = new Notification(title, { body: sub || '', tag: 'masar' });
+        n.onclick = () => { window.focus(); openTab('tReqs'); n.close(); };
+      }
+    } catch { /* تجاهل */ }
+  }
+
+  const fmtSar = (n) => `${Number(n).toLocaleString('en', { minimumFractionDigits: 2 })} ريال`;
+  async function companyName(id) {
+    const { data } = await sb.from('companies').select('name').eq('id', id).maybeSingle();
+    return data?.name || 'شركة';
+  }
+
+  async function onChange(payload) {
+    const r = payload.new || {};
+    const old = payload.old || {};
+    const inReqs = !$('tReqs').classList.contains('hidden');
+    if (me.admin) {
+      const forMe = needsMe(r) && (payload.eventType === 'INSERT' || old.status !== r.status);
+      if (forMe) {
+        const who = await companyName(r.company_id);
+        toast(r.status === 'review2' && payload.eventType !== 'INSERT' ? 'طلب صرف وصلك للاعتماد النهائي' : 'طلب صرف جديد', `${who} — ${fmtSar(r.amount)}`);
+      } else if (me.owner && payload.eventType === 'UPDATE' && old.status !== r.status && ['submitted', 'failed', 'check'].includes(r.status)) {
+        const who = await companyName(r.company_id);
+        toast(r.status === 'submitted' ? `انرفع لفنار ✓ ${r.fanar_order_no || ''}` : 'طلب ما انرفع لفنار، يحتاج مراجعتك', `${who} — ${fmtSar(r.amount)}`);
+      }
+    } else if (payload.eventType === 'UPDATE' && old.status !== r.status) {
+      const label = { review2: 'طلبك اجتاز المراجعة', pending: 'طلبك اعتُمد، وجاري رفعه لفنار', submitted: `طلبك انرفع لفنار ✓ ${r.fanar_order_no || ''}`, rejected: 'طلبك انرفض' }[r.status];
+      if (label) toast(label, r.status === 'rejected' ? (r.reject_reason || '') : fmtSar(r.amount));
+    }
+    loadRequests(!inReqs);
+  }
+
+  let liveStarted = false;
+  function startLive() {
+    if (liveStarted) return; liveStarted = true;
+    sb.channel('masar-requests')
+      .on('postgres_changes', { event: '*', schema: 'public', table: 'requests' }, (p) => onChange(p).catch(() => {}))
+      .subscribe();
+    // احتياط إذا انقطع الاتصال: نحدّث العدد كل دقيقتين
+    setInterval(() => { if (!document.hidden) loadRequests($('tReqs').classList.contains('hidden')); }, 120000);
+    if (!me.admin) sb.from('requests').select('id, status').then(({ data }) => { rememberIfNew(data || []); loadRequests(true); });
   }
 
   // ---------- الشركات (للمدير) ----------

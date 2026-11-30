@@ -439,13 +439,16 @@
   // الطلبات اللي تنتظر قراري أنا
   const needsMe = (r) => (me.reviewer && r.status === 'review1') || (me.owner && ['review1', 'review2'].includes(r.status) && !(r.status === 'review1' && hasReviewers));
   let hasReviewers = false;
+  let adminNames = {};
 
   async function loadRequests(countOnly = false) {
     if (!countOnly) $('reqsList').innerHTML = '<div class="empty">جاري التحميل…</div>';
-    if (me.owner) {
-      const { data: rv } = await sb.from('admins').select('user_id').eq('role', 'reviewer');
-      hasReviewers = !!(rv && rv.length);
+    if (me.admin) {
+      const { data: ad } = await sb.from('admins').select('user_id, role, name');
+      adminNames = Object.fromEntries((ad || []).map((a) => [a.user_id, a.name || (a.role === 'owner' ? 'إدارة الجمعية' : 'المراجع')]));
+      if (me.owner) hasReviewers = (ad || []).some((a) => a.role === 'reviewer');
     }
+    const by = (id) => (id && adminNames[id] ? ` — ${adminNames[id]}` : '');
     const { data, error } = await sb.from('requests').select('*, companies(name)').order('created_at', { ascending: false }).limit(300);
     if (error) { if (!countOnly) $('reqsList').innerHTML = `<div class="empty">تعذّر التحميل: ${esc(error.message)}</div>`; return; }
     const mine = data.filter(needsMe);
@@ -478,8 +481,9 @@
           ${me.admin ? `<dt>بيانات المستفيد</dt><dd>${esc(r.beneficiary)}</dd>` : ''}
           <dt>المرفقات</dt><dd>${(r.files || []).length ? (r.files || []).map((f, i) => `<button class="linkbtn" type="button" data-file="${esc(f)}">ملف ${i + 1}</button>`).join(' · ') : '—'}</dd>
           <dt>تاريخ الطلب</dt><dd>${fmtDate(r.created_at)}</dd>
-          ${r.review1_at ? `<dt>المراجعة</dt><dd>اعتُمد ${fmtDate(r.review1_at)}</dd>` : ''}
-          ${r.review2_at ? `<dt>الاعتماد النهائي</dt><dd>${fmtDate(r.review2_at)}</dd>` : ''}
+          ${r.review1_at ? `<dt>المراجعة</dt><dd>اعتمده ${fmtDate(r.review1_at)}${by(r.review1_by)}</dd>` : ''}
+          ${r.review2_at ? `<dt>الاعتماد النهائي</dt><dd>${fmtDate(r.review2_at)}${by(r.review2_by)}</dd>` : ''}
+          ${r.rejected_at ? `<dt>الرفض</dt><dd>${fmtDate(r.rejected_at)}${by(r.rejected_by)}</dd>` : ''}
           ${r.fanar_order_no ? `<dt>رقم أمر الصرف في فنار</dt><dd>${esc(r.fanar_order_no)}</dd>` : ''}
           ${r.reject_reason ? `<dt>سبب الرفض</dt><dd style="color:var(--bad)">${esc(r.reject_reason)}</dd>` : ''}
           ${r.error && me.admin ? `<dt>ملاحظة</dt><dd style="color:var(--bad)">${esc(r.error)}</dd>` : ''}
@@ -568,9 +572,13 @@
     return data?.name || 'شركة';
   }
 
-  async function onChange(payload) {
+  async function onChange(payload, fromPoll = false) {
     const r = payload.new || {};
     const old = payload.old || {};
+    if (!fromPoll) {
+      if (lastStatus && lastStatus[r.id] === r.status) return; // سبق ونبّهنا عليه
+      if (lastStatus && r.id) lastStatus[r.id] = r.status;
+    }
     const inReqs = !$('tReqs').classList.contains('hidden');
     if (me.admin) {
       const forMe = needsMe(r) && (payload.eventType === 'INSERT' || old.status !== r.status);
@@ -585,18 +593,34 @@
       const label = { review2: 'طلبك اجتاز المراجعة', pending: 'طلبك اعتُمد، وجاري رفعه لفنار', submitted: `طلبك انرفع لفنار ✓ ${r.fanar_order_no || ''}`, rejected: 'طلبك انرفض' }[r.status];
       if (label) toast(label, r.status === 'rejected' ? (r.reject_reason || '') : fmtSar(r.amount));
     }
-    loadRequests(!inReqs);
+    if (!fromPoll) loadRequests(!inReqs);
   }
 
+
+  let lastStatus = null; // id → status من آخر فحص
+  async function poll(first) {
+    const { data, error } = await sb.from('requests').select('id, status, company_id, amount, fanar_order_no, reject_reason').order('created_at', { ascending: false }).limit(300);
+    if (error || !data) return;
+    if (!first && lastStatus) {
+      for (const r of data) {
+        const prev = lastStatus[r.id];
+        if (prev === r.status) continue;
+        await onChange({ eventType: prev === undefined ? 'INSERT' : 'UPDATE', new: r, old: { status: prev } }, true);
+      }
+    }
+    lastStatus = Object.fromEntries(data.map((r) => [r.id, r.status]));
+    if (first && !me.admin) rememberIfNew(data);
+    loadRequests($('tReqs').classList.contains('hidden'));
+  }
   let liveStarted = false;
   function startLive() {
     if (liveStarted) return; liveStarted = true;
     sb.channel('masar-requests')
       .on('postgres_changes', { event: '*', schema: 'public', table: 'requests' }, (p) => onChange(p).catch(() => {}))
       .subscribe();
-    // احتياط إذا انقطع الاتصال: نحدّث العدد كل دقيقتين
-    setInterval(() => { if (!document.hidden) loadRequests($('tReqs').classList.contains('hidden')); }, 120000);
-    if (!me.admin) sb.from('requests').select('id, status').then(({ data }) => { rememberIfNew(data || []); loadRequests(true); });
+    // فحص كل 20 ثانية: نقارن الحالات ونطلع التنبيه بأنفسنا (ما نعتمد على الاتصال المباشر بس)
+    poll(true);
+    setInterval(() => poll(false), 20000);
   }
 
   // ---------- الشركات (للمدير) ----------

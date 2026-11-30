@@ -176,6 +176,17 @@
         <button class="btn" type="submit">إضافة</button>
         <p class="msg" id="cMsg"></p>
       </form>
+      <form id="fStaff" class="panel" style="margin-top:12px">
+        <b>إضافة مراجع</b>
+        <div class="hint">المراجع يعتمد طلبات الشركات أول، وبعدها توصلك أنت للاعتماد النهائي.</div>
+        <div class="grid2">
+          <div><label for="sName">الاسم</label><input id="sName" required></div>
+          <div><label for="sUser">اسم المستخدم</label><input id="sUser" required dir="ltr" pattern="[A-Za-z0-9._-]{3,30}" placeholder="مثال: reviewer1" autocapitalize="none" spellcheck="false"></div>
+        </div>
+        <button class="btn" type="submit">إضافة مراجع</button>
+        <p class="msg" id="sMsg"></p>
+      </form>
+      <div class="panel" style="margin-top:12px; overflow-x:auto"><table><thead><tr><th>المراجع</th><th>اسم المستخدم</th><th>كلمة المرور المبدئية</th></tr></thead><tbody id="sList"></tbody></table></div>
       <div class="panel" style="margin-top:12px; overflow-x:auto"><table><thead><tr><th>الشركة</th><th>الاسم في فنار</th><th>اسم المستخدم</th><th>كلمة المرور المبدئية</th></tr></thead><tbody id="cList"></tbody></table></div>
     </div>
   </section>
@@ -196,7 +207,8 @@
   const tone = (s) => (/رفض|مرفوض|ملغ|إلغاء|الغاء|معاد|مُعاد|إعادة|مرتجع/.test(s) ? 'bad' : /تم الصرف|صرف|مدفوع|تم الدفع|مكتمل|منفذ|تم التحويل/.test(s) ? 'ok' : '');
   const stageTone = (v) => (/رفض|مرفوض|إعادة|معاد|مُعاد/.test(v) ? 'bad' : v && v !== '—' && v !== '-' ? 'done' : '');
   const REQ_STATUS = {
-    pending: ['بانتظار الرفع لفنار', ''], submitting: ['جاري الرفع لفنار', 'info'],
+    review1: ['بانتظار المراجعة', 'info'], review2: ['بانتظار الاعتماد النهائي', 'info'], rejected: ['مرفوض', 'bad'],
+    pending: ['معتمد، بانتظار الرفع لفنار', ''], submitting: ['جاري الرفع لفنار', 'info'],
     submitted: ['انرفع لفنار ✓', 'ok'], failed: ['ما انرفع', 'bad'], check: ['تحت المراجعة من الإدارة', 'info'],
   };
 
@@ -208,7 +220,7 @@
   // نوع الرابط (دعوة أو استرجاع كلمة مرور) قبل ما Supabase يمسحه من العنوان
   const linkType = new URLSearchParams(location.hash.slice(1)).get('type');
   const sb = createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
-  const me = { user: null, admin: false, company: null };
+  const me = { user: null, admin: false, owner: false, reviewer: false, name: '', company: null };
   let orders = [];
   let types = [];
   let companies = [];
@@ -246,14 +258,17 @@
     const { data: { user } } = await sb.auth.getUser();
     me.user = user;
     const [{ data: adm }, { data: comp }] = await Promise.all([
-      sb.from('admins').select('user_id').eq('user_id', user.id),
+      sb.from('admins').select('user_id, role, name').eq('user_id', user.id),
       sb.from('companies').select('*').eq('user_id', user.id).maybeSingle(),
     ]);
     me.admin = !!(adm && adm.length);
+    me.owner = me.admin && adm[0].role === 'owner';
+    me.reviewer = me.admin && adm[0].role === 'reviewer';
+    me.name = me.admin ? (adm[0].name || '') : '';
     me.company = comp || null;
     show('loading', false);
     if (!me.admin && !me.company) { show('vNoAccess'); return; }
-    $('whoName').textContent = me.admin ? 'إدارة الجمعية' : me.company.name;
+    $('whoName').textContent = me.owner ? 'إدارة الجمعية' : me.reviewer ? `${me.name || 'المراجع'} (مراجع)` : me.company.name;
     show('who'); show('vApp');
     buildTabs();
     loadOrders();
@@ -261,11 +276,14 @@
 
   // ---------- التبويبات ----------
   function buildTabs() {
-    const tabs = me.admin
-      ? [['tOrders', 'كل أوامر الصرف'], ['tNew', 'رفع أمر صرف'], ['tReqs', 'طلبات الشركات'], ['tCompanies', 'الشركات']]
-      : [['tOrders', 'أوامر الصرف'], ['tNew', 'رفع أمر صرف'], ['tReqs', 'طلباتي']];
+    const tabs = me.owner
+      ? [['tOrders', 'كل أوامر الصرف'], ['tNew', 'رفع أمر صرف'], ['tReqs', 'الطلبات'], ['tCompanies', 'الشركات والمراجعين']]
+      : me.reviewer
+        ? [['tOrders', 'كل أوامر الصرف'], ['tReqs', 'الطلبات']]
+        : [['tOrders', 'أوامر الصرف'], ['tNew', 'رفع أمر صرف'], ['tReqs', 'طلباتي']];
     $('tabs').innerHTML = tabs.map(([id, t], i) => `<button type="button" data-tab="${id}" class="${i ? '' : 'on'}">${t}</button>`).join('');
     $('tabs').querySelectorAll('button').forEach((b) => b.addEventListener('click', () => openTab(b.dataset.tab)));
+    if (me.admin) loadRequests(true);
     $('qHint').textContent = me.admin ? 'اكتب المبلغ كامل أو 3 حروف على الأقل من اسم المستفيد.' : '';
   }
   function openTab(id) {
@@ -275,7 +293,7 @@
     if (id === 'tOrders') loadOrders();
     if (id === 'tNew') prepareForm();
     if (id === 'tReqs') loadRequests();
-    if (id === 'tCompanies') loadCompanies();
+    if (id === 'tCompanies') { loadCompanies(); loadStaff(); }
   }
 
   // ---------- أوامر الصرف (من فنار) ----------
@@ -399,7 +417,7 @@
       });
       if (error) throw new Error(error.message);
       $('fNew').reset(); prepareForm();
-      msg(`تم استلام الطلب ✓ بيُرفع لفنار خلال دقائق، وتقدر تتابعه في «${me.admin ? 'طلبات الشركات' : 'طلباتي'}».`, 'ok');
+      msg(me.owner ? 'تم ✓ الطلب بيُرفع لفنار خلال دقائق، وتابعه في «الطلبات».' : 'تم استلام طلبك ✓ بيمر على المراجعة والاعتماد، وبعدها يُرفع لفنار. تابعه في «طلباتي».', 'ok');
     } catch (err) {
       msg(err.message, 'err');
     } finally {
@@ -409,42 +427,73 @@
 
   // ---------- الطلبات ----------
   $('reqsRefresh').addEventListener('click', loadRequests);
-  async function loadRequests() {
-    $('reqsList').innerHTML = '<div class="empty">جاري التحميل…</div>';
+  // الطلبات اللي تنتظر قراري أنا
+  const needsMe = (r) => (me.reviewer && r.status === 'review1') || (me.owner && ['review1', 'review2'].includes(r.status) && !(r.status === 'review1' && hasReviewers));
+  let hasReviewers = false;
+
+  async function loadRequests(countOnly = false) {
+    if (!countOnly) $('reqsList').innerHTML = '<div class="empty">جاري التحميل…</div>';
+    if (me.owner) {
+      const { data: rv } = await sb.from('admins').select('user_id').eq('role', 'reviewer');
+      hasReviewers = !!(rv && rv.length);
+    }
     const { data, error } = await sb.from('requests').select('*, companies(name)').order('created_at', { ascending: false }).limit(300);
-    if (error) { $('reqsList').innerHTML = `<div class="empty">تعذّر التحميل: ${esc(error.message)}</div>`; return; }
+    if (error) { if (!countOnly) $('reqsList').innerHTML = `<div class="empty">تعذّر التحميل: ${esc(error.message)}</div>`; return; }
+    const mine = data.filter(needsMe);
+    const tabBtn = $('tabs').querySelector('[data-tab="tReqs"]');
+    if (tabBtn && me.admin) tabBtn.textContent = `الطلبات${mine.length ? ` (${mine.length} بانتظارك)` : ''}`;
+    if (countOnly) return;
+    if (!types.length) { const { data: t } = await sb.from('request_types').select('*'); types = t || []; }
     const typeName = Object.fromEntries(types.map((t) => [t.code, t.name]));
-    $('reqsCount').textContent = `${data.length} طلب`;
-    $('reqsList').innerHTML = data.length ? data.map((r) => {
+    const rows = [...mine, ...data.filter((r) => !needsMe(r))];
+    $('reqsCount').textContent = me.admin ? `${data.length} طلب${mine.length ? ` — ${mine.length} بانتظار قرارك` : ''}` : `${data.length} طلب`;
+    const fmtAmt = (n) => Number(n).toLocaleString('en', { minimumFractionDigits: 2 });
+    $('reqsList').innerHTML = rows.length ? rows.map((r) => {
       const [label, cls] = REQ_STATUS[r.status] || [r.status, ''];
-      return `<article class="row">
+      const acts = [];
+      if (r.status === 'review1' && (me.reviewer || me.owner)) acts.push(['approve', 'اعتماد', ''], ['reject', 'رفض', 'bad']);
+      if (r.status === 'review2' && me.owner) acts.push(['approve', 'اعتماد ورفع لفنار', ''], ['reject', 'رفض', 'bad']);
+      if (['failed', 'check'].includes(r.status) && me.owner) acts.push(['retry', 'إعادة الرفع', '']);
+      if (r.status === 'check' && me.owner) acts.push(['confirm', 'تأكدت إنه انرفع', 'muted']);
+      return `<article class="row"${needsMe(r) ? ' style="border-color:var(--info);box-shadow:0 0 0 2px var(--info-bg)"' : ''}>
         <div class="rtop"><div>
           <div class="rtitle">${esc(me.admin ? r.companies?.name : r.house)}</div>
           <span class="pill ${cls}">${label}</span>
-        </div><div class="amount">${Number(r.amount).toLocaleString('en', { minimumFractionDigits: 2 })} ريال</div></div>
+        </div><div class="amount">${fmtAmt(r.amount)} ريال</div></div>
         <dl class="details">
           ${me.admin ? `<dt>الدار</dt><dd>${esc(r.house)}</dd>` : ''}
           <dt>نوع الطلب</dt><dd>${esc(typeName[r.request_type] || r.request_type)}</dd>
           <dt>بيانات الصرف</dt><dd>${esc(r.description)}</dd>
-          <dt>المرفقات</dt><dd>${(r.files || []).length} ملف</dd>
+          ${me.admin ? `<dt>بيانات المستفيد</dt><dd>${esc(r.beneficiary)}</dd>` : ''}
+          <dt>المرفقات</dt><dd>${(r.files || []).length ? (r.files || []).map((f, i) => `<button class="linkbtn" type="button" data-file="${esc(f)}">ملف ${i + 1}</button>`).join(' · ') : '—'}</dd>
           <dt>تاريخ الطلب</dt><dd>${fmtDate(r.created_at)}</dd>
+          ${r.review1_at ? `<dt>المراجعة</dt><dd>اعتُمد ${fmtDate(r.review1_at)}</dd>` : ''}
+          ${r.review2_at ? `<dt>الاعتماد النهائي</dt><dd>${fmtDate(r.review2_at)}</dd>` : ''}
           ${r.fanar_order_no ? `<dt>رقم أمر الصرف في فنار</dt><dd>${esc(r.fanar_order_no)}</dd>` : ''}
-          ${r.error ? `<dt>ملاحظة</dt><dd style="color:var(--bad)">${esc(r.error)}</dd>` : ''}
+          ${r.reject_reason ? `<dt>سبب الرفض</dt><dd style="color:var(--bad)">${esc(r.reject_reason)}</dd>` : ''}
+          ${r.error && me.admin ? `<dt>ملاحظة</dt><dd style="color:var(--bad)">${esc(r.error)}</dd>` : ''}
         </dl>
-        ${me.admin && ['failed', 'check'].includes(r.status) ? `<div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">
-          <button class="btn small" data-retry="${r.id}" type="button">إعادة الرفع</button>
-          ${r.status === 'check' ? `<button class="btn small" style="background:#6b766f" data-done="${r.id}" type="button">تأكدت إنه انرفع</button>` : ''}
-        </div>` : ''}
+        ${acts.length ? `<div style="margin-top:12px;display:flex;gap:8px;flex-wrap:wrap">${acts.map(([a, t, c]) =>
+          `<button class="btn small" type="button" data-act="${a}" data-id="${r.id}" style="${c === 'bad' ? 'background:var(--bad)' : c === 'muted' ? 'background:#6b766f' : ''}">${t}</button>`).join('')}</div>` : ''}
       </article>`;
     }).join('') : '<div class="empty">ما فيه طلبات للحين.</div>';
-    $('reqsList').querySelectorAll('[data-retry]').forEach((b) => b.addEventListener('click', async () => {
-      if (!confirm('تأكد إن الطلب ما انرفع في فنار قبل، عشان ما يتكرر. نعيد الرفع؟')) return;
-      await sb.from('requests').update({ status: 'pending', error: null }).eq('id', b.dataset.retry);
+
+    $('reqsList').querySelectorAll('[data-act]').forEach((b) => b.addEventListener('click', async () => {
+      const act = b.dataset.act;
+      let note = null;
+      if (act === 'reject') { note = prompt('سبب الرفض (يشوفه صاحب الطلب):'); if (!note || !note.trim()) return; }
+      if (act === 'retry' && !confirm('تأكد إن الطلب ما انرفع في فنار قبل، عشان ما يتكرر. نعيد الرفع؟')) return;
+      if (act === 'confirm') { note = prompt('رقم أمر الصرف في فنار (اختياري):') ?? ''; }
+      if (act === 'approve' && b.textContent.includes('فنار') && !confirm('اعتماد الطلب ورفعه لفنار باسمك؟')) return;
+      b.disabled = true;
+      const { error } = await sb.rpc('decide_request', { p_id: b.dataset.id, p_action: act, p_note: note });
+      if (error) { alert(error.message); b.disabled = false; return; }
       loadRequests();
     }));
-    $('reqsList').querySelectorAll('[data-done]').forEach((b) => b.addEventListener('click', async () => {
-      await sb.from('requests').update({ status: 'submitted', error: null }).eq('id', b.dataset.done);
-      loadRequests();
+    $('reqsList').querySelectorAll('[data-file]').forEach((b) => b.addEventListener('click', async () => {
+      const { data, error } = await sb.storage.from('invoices').createSignedUrl(b.dataset.file, 300);
+      if (error) { alert('تعذّر فتح الملف'); return; }
+      window.open(data.signedUrl, '_blank', 'noopener');
     }));
   }
 
@@ -454,6 +503,19 @@
     $('cList').innerHTML = (data || []).map((c) => `<tr><td>${esc(c.name)}</td><td>${esc(c.fanar_name || '')}</td><td dir="ltr">${esc(toUser(c.email))}</td>
       <td dir="ltr">${c.initial_password ? `<code>${esc(c.initial_password)}</code>` : (c.user_id ? '—' : 'تنسوى خلال دقائق…')}</td></tr>`).join('') || '<tr><td colspan="4" class="empty">ما فيه شركات للحين.</td></tr>';
   }
+  async function loadStaff() {
+    const { data } = await sb.from('staff').select('*').order('created_at', { ascending: false });
+    $('sList').innerHTML = (data || []).map((m) => `<tr><td>${esc(m.name)}</td><td dir="ltr">${esc(toUser(m.email))}</td>
+      <td dir="ltr">${m.initial_password ? `<code>${esc(m.initial_password)}</code>` : (m.user_id ? '—' : 'تنسوى خلال دقيقة…')}</td></tr>`).join('') || '<tr><td colspan="3" class="empty">ما فيه مراجعين للحين.</td></tr>';
+  }
+  $('fStaff').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const { error } = await sb.from('staff').insert({ name: $('sName').value.trim(), email: toEmail($('sUser').value) });
+    $('sMsg').className = `msg ${error ? 'err' : 'ok'}`;
+    $('sMsg').textContent = error ? `تعذّرت الإضافة: ${error.message}` : 'انضاف ✓ كلمة المرور المبدئية تطلع في الجدول خلال دقيقة.';
+    if (!error) { $('fStaff').reset(); loadStaff(); setTimeout(loadStaff, 60000); }
+  });
+
   $('fCompany').addEventListener('submit', async (e) => {
     e.preventDefault();
     const { error } = await sb.from('companies').insert({ name: $('cName').value.trim(), fanar_name: $('cFanar').value.trim(), email: toEmail($('cEmail').value) });

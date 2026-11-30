@@ -138,3 +138,11 @@ insert into public.request_types (code, name) values
   ('3130016','الرسوم الحكومية'), ('3130017','الخدمات العامة (كهرباء - ماء - هاتف)'), ('3130018','الايجارات'),
   ('3130019','التأثيث والتجهيز'), ('3130020','عهدة')
 on conflict (code) do update set name = excluded.name;
+
+-- ========== الاعتماد على مرحلتين (أُضيف لاحقاً) ==========
+-- admins.role: owner | reviewer — staff: حسابات المراجعين
+-- requests.status: review1 (بانتظار المراجع) → review2 (بانتظار المالك) → pending (يُرفع لفنار) | rejected
+-- كل القرارات عن طريق public.decide_request(id, action, note) وتتحقق من الدور والحالة
+-- private.set_initial_status: يحدد أول مرحلة حسب مين رفع الطلب
+-- private.link_company_orders + private.norm_name: ربط أوامر فنار بالشركات
+-- private.kick_submitter + cron (masar-sync, masar-submit-backup): التشغيل التلقائي

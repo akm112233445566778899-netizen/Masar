@@ -30,6 +30,16 @@ async function setupAccounts(sb) {
     ok(await sb.from('companies').update({ user_id: data.user.id, initial_password: password, invited_at: new Date().toISOString() }).eq('id', c.id), 'link user');
     log('انسوى حساب لشركة جديدة.');
   }
+  // المراجعين: حساب بكلمة مرور مبدئية + دور reviewer
+  const staff = ok(await sb.from('staff').select('id, name, email, role').is('user_id', null), 'staff');
+  for (const m of staff) {
+    const password = randomPassword();
+    const { data, error } = await sb.auth.admin.createUser({ email: m.email, password, email_confirm: true });
+    if (error) { log(`حساب مراجع: تعذّر (${error.message})`); continue; }
+    ok(await sb.from('admins').upsert({ user_id: data.user.id, role: m.role, name: m.name }), 'admins reviewer');
+    ok(await sb.from('staff').update({ user_id: data.user.id, initial_password: password }).eq('id', m.id), 'staff link');
+    log('انسوى حساب لمراجع جديد.');
+  }
   const admins = ok(await sb.from('admin_invites').select('email').is('user_id', null), 'admin_invites');
   for (const a of admins) {
     const { data, error } = await sb.auth.admin.inviteUserByEmail(a.email, { redirectTo: SITE_URL });

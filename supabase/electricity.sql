@@ -100,3 +100,18 @@ create trigger elec_follow_request after update of status on public.requests
 insert into public.companies (name, fanar_name)
 select 'الشركة السعودية للكهرباء', 'الشركة السعودية للكهرباء'
 where not exists (select 1 from public.companies where fanar_name = 'الشركة السعودية للكهرباء');
+
+-- ========== (إضافة) إرفاق إكسل تسهيل، وحساب شركة الكهرباء يشوف الفواتير والتنبيهات ==========
+alter table public.elec_bills add column if not exists excel_path text;
+
+create or replace function private.is_sec() returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.companies where user_id = auth.uid() and fanar_name = 'الشركة السعودية للكهرباء');
+$$;
+revoke all on function private.is_sec() from public, anon;
+grant execute on function private.is_sec() to authenticated;
+
+drop policy if exists elec_accounts_read on public.elec_accounts;
+create policy elec_accounts_read on public.elec_accounts for select using (private.is_admin() or private.is_sec());
+drop policy if exists elec_bills_read on public.elec_bills;
+create policy elec_bills_read on public.elec_bills for select using (private.is_admin() or private.is_sec());

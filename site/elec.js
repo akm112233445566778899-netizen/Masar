@@ -351,6 +351,15 @@ async function saveBills() {
   }])).values()];
   { const { error } = await sb.from('elec_accounts').upsert(accRows); if (error) throw new Error('حفظ الحسابات: ' + error.message); }
 
+  // ملف إكسل تسهيل: يُرفع مرة وحدة ويُرفق مع كل أمر صرف
+  let excelPath = null;
+  const xf = $('eXlsx').files[0];
+  if (xf) {
+    excelPath = `${sec.id}/elec/${ready[0].period}/taseel-${Date.now().toString(36)}.xlsx`;
+    const ux = await sb.storage.from('invoices').upload(excelPath, xf, { contentType: xf.type || 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    if (ux.error) throw new Error('رفع ملف الإكسل: ' + ux.error.message);
+  }
+
   const saved = [];
   for (const [n, it] of ready.entries()) {
     msg(`جاري رفع الفواتير (${n + 1}/${ready.length})…`);
@@ -359,7 +368,7 @@ async function saveBills() {
     if (up.error) throw new Error(`رفع فاتورة ${it.seName}: ${up.error.message}`);
     const { data, error } = await sb.from('elec_bills').insert({
       account_no: it.account, inv_no: it.inv, period: it.period, inv_date: it.date,
-      amount: it.amount, vat: it.vat, total: it.total, file_path: path,
+      amount: it.amount, vat: it.vat, total: it.total, file_path: path, excel_path: excelPath,
     }).select('*').single();
     if (error) throw new Error(`حفظ فاتورة ${it.seName}: ${error.message}`);
     saved.push(data);
@@ -392,7 +401,7 @@ async function makeRequests(bills, msg = () => {}) {
     const id = crypto.randomUUID();
     const { error } = await sb.from('requests').insert({
       id, company_id: sec.id, house, request_type: ELEC_TYPE, source: 'electricity',
-      description: description(b), beneficiary: SEC_NAME, amount: b.total, files: b.file_path ? [b.file_path] : [],
+      description: description(b), beneficiary: SEC_NAME, amount: b.total, files: [b.file_path, b.excel_path].filter(Boolean),
     });
     if (error) throw new Error(`أمر صرف ${house}: ${error.message}`);
     const u = await sb.from('elec_bills').update({ status: 'requested', request_id: id, updated_at: new Date().toISOString() }).eq('id', b.id).eq('status', 'imported');
@@ -426,6 +435,20 @@ async function approvePeriod() {
   }
   ctx.toast(`اعتُمد ${ok} أمر صرف كهرباء`, fails.length ? `تعذّر ${fails.length}: ${fails[0]}` : 'بتنرفع لفنار خلال دقائق');
   loadBills();
+}
+
+// ملخص التنبيهات عند الدخول (للإدارة ولحساب شركة الكهرباء)
+export async function elecAlertsSummary(sb) {
+  const { data, error } = await sb.from('elec_bills').select('*').neq('status', 'paid').neq('status', 'cancelled');
+  if (error || !data) return null;
+  const now = today0();
+  const al = data.map((b) => billAlert(b, now)).filter(Boolean);
+  const black = al.filter((a) => a.level === 'black'), red = al.filter((a) => a.level === 'red');
+  if (!black.length && !red.length) return null;
+  return {
+    title: black.length ? `⚫ ${black.length} فاتورة كهرباء عليها تاريخ فصل` : `🔴 ${red.length} فاتورة كهرباء مر عليها أسبوع بدون سداد`,
+    sub: [black.some((a) => a.late) ? 'فات آخر موعد للسداد لبعضها!' : '', black.length && red.length ? `و${red.length} متأخرة أسبوع` : '', red.some((a) => a.changed) ? 'بعض المبالغ تغيّرت' : ''].filter(Boolean).join(' · '),
+  };
 }
 
 // ---------- الفواتير والتنبيهات ----------

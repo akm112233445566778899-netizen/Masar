@@ -201,9 +201,11 @@ export function parseTaseel(wb, XLSX) {
     const vc = col.vat != null ? at(r, col.vat) : null;
     let vat = typeof vc?.v === 'number' ? vc.v : null;
     if (vat == null) {
+      // الضريبة على مبلغ الشهر فقط، والرصيد السابق بدون ضريبة. نأخذه من معادلة الخلية،
+      // وإذا الملف ما فيه قيم محسوبة للمعادلات (مثل ملفات تسهيل) نأخذه من البيان «شامل رصيد سابق X»
       const f = String(vc?.f || '');
       const m = f.match(/^\(?\s*\$?[A-Z]+\$?\d+\s*-\s*([\d.]+)\s*\)?\s*\*/);
-      vat = m ? (amount - Number(m[1])) * rate : amount * rate;
+      vat = (amount - (m ? Number(m[1]) : prev)) * rate;
     }
     const tc = col.total != null ? at(r, col.total) : null;
     vat = r2(vat);

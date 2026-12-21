@@ -19,7 +19,7 @@ let preview = [];   // نتيجة قراءة الإكسل قبل الحفظ
 let pdfFiles = [];
 
 const $ = (id) => document.getElementById(id);
-const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
+const r2 = (n) => Math.round(Number((Number(n) || 0).toFixed(8)) * 100) / 100; // 18.495 → 18.50 مثل الفاتورة
 const fmt = (n) => Number(n || 0).toLocaleString('en', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const today0 = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; };
 const dstr = (d) => (d ? new Date(d).toLocaleDateString('ar-SA-u-ca-gregory-nu-latn', { day: 'numeric', month: 'short', year: 'numeric' }) : '');
@@ -55,9 +55,9 @@ export function elecHtml() {
     <div id="eImport" class="esub hidden">
       <div class="panel" style="margin-top:12px">
         <b>استيراد فواتير الشهر</b>
-        <div class="hint">ارفع ملف الإكسل اللي طلّعه تسهيل، ومعه ملفات PDF للفواتير. كل فاتورة تنربط بملفها عن طريق رقم الحساب أو رقم الفاتورة.</div>
+        <div class="hint">ارفع ملفات الإكسل اللي طلّعها تسهيل، ومعها ملفات PDF للفواتير. كل فاتورة تنربط بملفها برقم الحساب. ينشأ <b>طلب صرف واحد لكل دار</b> يجمع كل حساباتها، ومرفق فيه فواتيرها وإكسلها.</div>
         <div class="grid2">
-          <div><label for="eXlsx">ملف إكسل تسهيل</label><input id="eXlsx" type="file" accept=".xlsx,.xls"></div>
+          <div><label for="eXlsx">ملفات إكسل تسهيل (ملف لكل دار، أو ملف واحد)</label><input id="eXlsx" type="file" accept=".xlsx,.xls" multiple></div>
           <div><label for="ePdfs">فواتير PDF</label><input id="ePdfs" type="file" accept=".pdf" multiple></div>
         </div>
         <button class="btn" id="eRead" type="button">قراءة الملفات</button>
@@ -206,7 +206,8 @@ export function parseTaseel(wb, XLSX) {
       vat = m ? (amount - Number(m[1])) * rate : amount * rate;
     }
     const tc = col.total != null ? at(r, col.total) : null;
-    const total = typeof tc?.v === 'number' && tc.v > 0 ? tc.v : amount + vat;
+    vat = r2(vat);
+    const total = typeof tc?.v === 'number' && tc.v > 0 ? tc.v : r2(amount) + vat;
     out.push({ row: r + 1, statement, account, inv, date: col.date != null ? cellDate(at(r, col.date), XLSX) : null, amount: r2(amount), vat: r2(vat), total: r2(total), prev });
   }
   return out;
@@ -244,13 +245,17 @@ async function matchPdfs(items, files) {
 }
 
 async function readFiles() {
-  const xf = $('eXlsx').files[0];
-  if (!xf) return impMsg('اختر ملف الإكسل.', 'err');
+  const xfs = [...$('eXlsx').files];
+  if (!xfs.length) return impMsg('اختر ملف الإكسل.', 'err');
   impMsg('جاري قراءة الإكسل…');
   await loadBase();
   const XLSX = await import('https://esm.sh/xlsx@0.18.5');
-  const wb = XLSX.read(await xf.arrayBuffer(), { type: 'array', cellFormula: true });
-  const items = parseTaseel(wb, XLSX);
+  const items = [];
+  for (const xf of xfs) {
+    const wb = XLSX.read(await xf.arrayBuffer(), { type: 'array', cellFormula: true });
+    try { parseTaseel(wb, XLSX).forEach((it) => items.push({ ...it, xfile: xf })); }
+    catch (e) { throw new Error(`${xf.name}: ${e.message}`); }
+  }
   if (!items.length) return impMsg('ما لقيت فواتير كهرباء في الملف (عمود «الكهرباء» فاضي).', 'err');
   pdfFiles = [...$('ePdfs').files];
   const extra = await matchPdfs(items, pdfFiles);
@@ -314,7 +319,7 @@ function renderPreview(extra = []) {
       </article>`).join('')}
     </div>
     ${extra.length ? `<div class="panel" style="margin-top:10px"><b>ملفات ما انربطت:</b> <span class="hint">${extra.map((f) => esc(f.name)).join('، ')}</span></div>` : ''}
-    <label class="check" style="margin-top:14px"><input type="checkbox" id="eAlsoReq" checked> أنشئ أوامر الصرف مباشرة بعد الحفظ (تنتظر اعتمادك النهائي قبل الرفع لفنار)</label>
+    <label class="check" style="margin-top:14px"><input type="checkbox" id="eAlsoReq" checked> أنشئ طلبات الصرف مباشرة بعد الحفظ، طلب لكل دار (تنتظر اعتمادك النهائي قبل الرفع لفنار)</label>
     <button class="btn" id="eSave" type="button">حفظ ${ok.length} فاتورة</button>
     <p class="msg" id="eSaveMsg"></p>`;
   $('ePreview').querySelectorAll('[data-house]').forEach((inp) => inp.addEventListener('change', () => {
@@ -351,6 +356,15 @@ async function saveBills() {
   }])).values()];
   { const { error } = await sb.from('elec_accounts').upsert(accRows); if (error) throw new Error('حفظ الحسابات: ' + error.message); }
 
+  // ملفات إكسل تسهيل: كل ملف يُرفع مرة وحدة، ويُرفق مع طلب الدار اللي فيه فواتيرها
+  const excelPaths = new Map();
+  for (const xf of new Set(ready.map((i) => i.xfile).filter(Boolean))) {
+    const path = `${sec.id}/elec/${ready[0].period}/taseel-${Date.now().toString(36)}-${excelPaths.size + 1}.xlsx`;
+    const ux = await sb.storage.from('invoices').upload(path, xf, { contentType: xf.type || 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+    if (ux.error) throw new Error(`رفع ملف الإكسل ${xf.name}: ${ux.error.message}`);
+    excelPaths.set(xf, path);
+  }
+
   const saved = [];
   for (const [n, it] of ready.entries()) {
     msg(`جاري رفع الفواتير (${n + 1}/${ready.length})…`);
@@ -359,7 +373,7 @@ async function saveBills() {
     if (up.error) throw new Error(`رفع فاتورة ${it.seName}: ${up.error.message}`);
     const { data, error } = await sb.from('elec_bills').insert({
       account_no: it.account, inv_no: it.inv, period: it.period, inv_date: it.date,
-      amount: it.amount, vat: it.vat, total: it.total, file_path: path,
+      amount: it.amount, vat: it.vat, total: it.total, file_path: path, excel_path: excelPaths.get(it.xfile) || null,
     }).select('*').single();
     if (error) throw new Error(`حفظ فاتورة ${it.seName}: ${error.message}`);
     saved.push(data);
@@ -367,35 +381,55 @@ async function saveBills() {
   let made = 0;
   if ($('eAlsoReq').checked) made = await makeRequests(saved, msg);
   await loadBase();
-  msg(`تم ✓ انحفظت ${saved.length} فاتورة${made ? ` وانشأ ${made} أمر صرف بانتظار اعتمادك في «الطلبات»` : ''}.`, 'ok');
+  msg(`تم ✓ انحفظت ${saved.length} فاتورة${made ? ` وانشأ ${made} طلب صرف (طلب لكل دار) بانتظار اعتمادك في «الطلبات»` : ''}.`, 'ok');
   preview = []; $('eXlsx').value = ''; $('ePdfs').value = '';
   setTimeout(() => { $('ePreview').innerHTML = ''; openSub('eBills'); }, 1800);
 }
 
-// ---------- إنشاء أوامر الصرف: طلب لكل فاتورة ----------
-function description(b) {
-  const a = accounts[b.account_no] || {};
-  const [y, m] = b.period.split('-');
-  return `سداد فاتورة كهرباء - ${a.se_name || a.house || ''} - حساب رقم ${b.account_no} - فاتورة رقم ${b.inv_no} - شهر ${MONTHS[Number(m) - 1]} ${y}`;
+// ---------- إنشاء أوامر الصرف: طلب واحد لكل دار ----------
+// الدار اللي لها أكثر من حساب: كل حساباتها في طلب صرف واحد، ومرفق فيه كل فواتيرها وإكسلها.
+export function description(house, bills, accs = accounts) {
+  const [y, m] = bills[0].period.split('-');
+  const month = `${MONTHS[Number(m) - 1]} ${y}`;
+  if (bills.length === 1) {
+    const b = bills[0];
+    return `سداد فاتورة كهرباء - ${house} - حساب رقم ${b.account_no} - فاتورة رقم ${b.inv_no} - شهر ${month}`;
+  }
+  const list = bills.map((b) => `${accs[b.account_no]?.se_name || ''} حساب ${b.account_no} فاتورة ${b.inv_no}`.trim()).join('، ');
+  return `سداد فواتير كهرباء - ${house} - ${bills.length} حسابات - شهر ${month}: ${list}`;
+}
+
+export function groupForRequests(bills, accs = accounts, houseList = houses) {
+  const groups = new Map();
+  for (const b of bills) {
+    if (b.status !== 'imported' || b.request_id) continue;
+    const house = accs[b.account_no]?.house;
+    if (!house || !houseList.includes(house)) continue;
+    const k = `${house}|${b.period}`;
+    if (!groups.has(k)) groups.set(k, { house, bills: [] });
+    groups.get(k).bills.push(b);
+  }
+  return [...groups.values()];
 }
 
 async function makeRequests(bills, msg = () => {}) {
   const { sb } = ctx;
   const sec = await ensureSec();
   await loadBase();
+  const groups = groupForRequests(bills);
   let made = 0;
-  for (const b of bills) {
-    if (b.status !== 'imported' || b.request_id) continue;
-    const house = accounts[b.account_no]?.house;
-    if (!house || !houses.includes(house)) continue;
-    msg(`جاري إنشاء أوامر الصرف (${made + 1}/${bills.length})…`);
+  for (const g of groups) {
+    msg(`جاري إنشاء طلبات الصرف (${made + 1}/${groups.length})…`);
     const id = crypto.randomUUID();
+    const files = [...g.bills.map((b) => b.file_path), ...new Set(g.bills.map((b) => b.excel_path))].filter(Boolean);
     const { error } = await sb.from('requests').insert({
-      id, company_id: sec.id, house, request_type: ELEC_TYPE, source: 'electricity',
-      description: description(b), beneficiary: SEC_NAME, amount: b.total, files: b.file_path ? [b.file_path] : [],
+      id, company_id: sec.id, house: g.house, request_type: ELEC_TYPE, source: 'electricity',
+      description: description(g.house, g.bills), beneficiary: SEC_NAME,
+      amount: r2(g.bills.reduce((s, b) => s + Number(b.total), 0)), files,
     });
-    if (error) throw new Error(`أمر صرف ${house}: ${error.message}`);
-    const u = await sb.from('elec_bills').update({ status: 'requested', request_id: id, updated_at: new Date().toISOString() }).eq('id', b.id).eq('status', 'imported');
+    if (error) throw new Error(`طلب صرف ${g.house}: ${error.message}`);
+    const u = await sb.from('elec_bills').update({ status: 'requested', request_id: id, updated_at: new Date().toISOString() })
+      .in('id', g.bills.map((b) => b.id)).eq('status', 'imported');
     if (u.error) throw new Error(u.error.message);
     made++;
   }
@@ -406,8 +440,10 @@ async function makeRequestsForPeriod() {
   const { data, error } = await ctx.sb.from('elec_bills').select('*').eq('period', $('ePeriod').value).eq('status', 'imported');
   if (error) return alert(error.message);
   if (!data.length) return alert('ما فيه فواتير جاهزة بدون أمر صرف في هذا الشهر.');
-  if (!confirm(`إنشاء ${data.length} أمر صرف؟ بتنتظر اعتمادك النهائي في «الطلبات» قبل الرفع لفنار.`)) return;
-  try { const n = await makeRequests(data); ctx.toast(`انشأ ${n} أمر صرف`, 'بانتظار اعتمادك في «الطلبات»'); } catch (e) { alert(e.message); }
+  const n0 = groupForRequests(data).length;
+  if (!n0) return alert('الفواتير الجاهزة ما لها دار مربوطة في فنار. اربطها من «الحسابات المرجعية».');
+  if (!confirm(`إنشاء ${n0} طلب صرف (طلب لكل دار) لـ ${data.length} فاتورة؟ بتنتظر اعتمادك النهائي قبل الرفع لفنار.`)) return;
+  try { const n = await makeRequests(data); ctx.toast(`انشأ ${n} طلب صرف`, 'بانتظار اعتمادك في «الطلبات»'); } catch (e) { alert(e.message); }
   loadBills();
 }
 
@@ -418,14 +454,29 @@ async function approvePeriod() {
   if (error) return alert(error.message);
   if (!data.length) return alert('ما فيه أوامر صرف كهرباء بانتظار اعتمادك في هذا الشهر.');
   const sum = data.reduce((s, b) => s + Number(b.total), 0);
-  if (!confirm(`اعتماد ${data.length} أمر صرف كهرباء لشهر ${periodLabel($('ePeriod').value)} بإجمالي ${fmt(sum)} ريال، ورفعها لفنار باسمك؟`)) return;
+  const reqIds = [...new Set(data.map((b) => b.request_id))];
+  if (!confirm(`اعتماد ${reqIds.length} طلب صرف كهرباء لشهر ${periodLabel($('ePeriod').value)} بإجمالي ${fmt(sum)} ريال، ورفعها لفنار باسمك؟`)) return;
   let ok = 0; const fails = [];
-  for (const b of data) {
-    const { error: e } = await sb.rpc('decide_request', { p_id: b.request_id, p_action: 'approve', p_note: null });
+  for (const rid of reqIds) {
+    const { error: e } = await sb.rpc('decide_request', { p_id: rid, p_action: 'approve', p_note: null });
     if (e) fails.push(e.message); else ok++;
   }
   ctx.toast(`اعتُمد ${ok} أمر صرف كهرباء`, fails.length ? `تعذّر ${fails.length}: ${fails[0]}` : 'بتنرفع لفنار خلال دقائق');
   loadBills();
+}
+
+// ملخص التنبيهات عند الدخول (للإدارة ولحساب شركة الكهرباء)
+export async function elecAlertsSummary(sb) {
+  const { data, error } = await sb.from('elec_bills').select('*').neq('status', 'paid').neq('status', 'cancelled');
+  if (error || !data) return null;
+  const now = today0();
+  const al = data.map((b) => billAlert(b, now)).filter(Boolean);
+  const black = al.filter((a) => a.level === 'black'), red = al.filter((a) => a.level === 'red');
+  if (!black.length && !red.length) return null;
+  return {
+    title: black.length ? `⚫ ${black.length} فاتورة كهرباء عليها تاريخ فصل` : `🔴 ${red.length} فاتورة كهرباء مر عليها أسبوع بدون سداد`,
+    sub: [black.some((a) => a.late) ? 'فات آخر موعد للسداد لبعضها!' : '', black.length && red.length ? `و${red.length} متأخرة أسبوع` : '', red.some((a) => a.changed) ? 'بعض المبالغ تغيّرت' : ''].filter(Boolean).join(' · '),
+  };
 }
 
 // ---------- الفواتير والتنبيهات ----------

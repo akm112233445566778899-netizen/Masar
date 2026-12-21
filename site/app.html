@@ -6,6 +6,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
 <title>مِسَار | أوامر الصرف</title>
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<meta name="theme-color" content="#0f5c4d">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="مِسَار">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;700&display=swap" rel="stylesheet">
@@ -88,7 +94,7 @@
     </div>
     <h1>مِسَار</h1>
     <button class="bell hidden" id="bell" type="button" title="التنبيهات" aria-label="التنبيهات">🔔<span class="badge hidden" id="bellCount"></span></button>
-    <div class="who hidden" id="who"><b id="whoName"></b><button class="linkbtn" id="chpass" type="button">تغيير كلمة المرور</button> · <button class="linkbtn" id="logout" type="button">تسجيل خروج</button></div>
+    <div class="who hidden" id="who"><b id="whoName"></b><button class="linkbtn hidden" id="pushBtn" type="button">📲 إشعارات الجوال</button><span class="hidden" id="pushSep"> · </span><button class="linkbtn" id="chpass" type="button">تغيير كلمة المرور</button> · <button class="linkbtn" id="logout" type="button">تسجيل خروج</button></div>
   </header>
 
   <!-- الدخول -->
@@ -204,9 +210,9 @@
 
 <script type="module">
   import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
-  import { SUPABASE_URL, SUPABASE_ANON_KEY } from './config.js';
+  import { SUPABASE_URL, SUPABASE_ANON_KEY, VAPID_PUBLIC_KEY } from './config.js';
   import { normCompany, normAmount, toLatinDigits } from './core.js';
-  import { elecHtml, initElec, openElec } from './elec.js';
+  import { elecHtml, initElec, openElec, elecAlertsSummary } from './elec.js';
 
   const $ = (id) => document.getElementById(id);
   const show = (id, on = true) => $(id).classList.toggle('hidden', !on);
@@ -279,9 +285,13 @@
     if (!me.admin && !me.company) { show('vNoAccess'); return; }
     $('whoName').textContent = me.owner ? 'إدارة الجمعية' : me.reviewer ? `${me.name || 'المراجع'} (مراجع)` : me.company.name;
     show('who'); show('vApp');
-    if (me.admin && !$('tElec')) { $('tCompanies').insertAdjacentHTML('beforebegin', elecHtml()); initElec({ sb, me, esc, fmtDate, toast }); }
+    // قسم الكهرباء: للإدارة، ولحساب شركة الكهرباء (قراءة وتنبيهات)
+    me.elec = me.admin || me.company?.fanar_name === 'الشركة السعودية للكهرباء';
+    if (me.elec && !$('tElec')) { $('tCompanies').insertAdjacentHTML('beforebegin', elecHtml()); initElec({ sb, me, esc, fmtDate, toast }); }
+    if (me.elec) elecAlertsSummary(sb).then((a) => { if (a) toast(a.title, a.sub, 'tElec'); }).catch(() => {});
     buildTabs();
-    loadOrders();
+    if (me.elec && (!me.admin || location.hash === '#elec')) openTab('tElec'); else loadOrders();
+    if (me.elec) setupPush();
     startLive();
   }
 
@@ -291,7 +301,9 @@
       ? [['tOrders', 'كل أوامر الصرف'], ['tNew', 'رفع أمر صرف'], ['tReqs', 'الطلبات'], ['tElec', 'الكهرباء'], ['tCompanies', 'الشركات والمراجعين']]
       : me.reviewer
         ? [['tOrders', 'كل أوامر الصرف'], ['tReqs', 'الطلبات'], ['tElec', 'الكهرباء']]
-        : [['tOrders', 'أوامر الصرف'], ['tNew', 'رفع أمر صرف'], ['tReqs', 'طلباتي']];
+        : me.elec
+          ? [['tElec', 'الكهرباء'], ['tOrders', 'أوامر الصرف'], ['tReqs', 'طلباتي']]
+          : [['tOrders', 'أوامر الصرف'], ['tNew', 'رفع أمر صرف'], ['tReqs', 'طلباتي']];
     $('tabs').innerHTML = tabs.map(([id, t], i) => `<button type="button" data-tab="${id}" class="${i ? '' : 'on'}">${t}</button>`).join('');
     $('tabs').querySelectorAll('button').forEach((b) => b.addEventListener('click', () => openTab(b.dataset.tab)));
     if (me.admin) loadRequests(true);
@@ -553,18 +565,18 @@
   function askNotifyPermission() {
     try { if ('Notification' in window && Notification.permission === 'default') Notification.requestPermission(); } catch { /* تجاهل */ }
   }
-  function toast(title, sub) {
+  function toast(title, sub, tab = 'tReqs') {
     const el = document.createElement('div');
     el.className = 'toast';
     el.innerHTML = `${esc(title)}${sub ? `<small>${esc(sub)}</small>` : ''}`;
-    el.addEventListener('click', () => { openTab('tReqs'); el.remove(); });
+    el.addEventListener('click', () => { openTab(tab); el.remove(); });
     $('toasts').append(el);
     setTimeout(() => el.remove(), 12000);
     beep();
     try {
       if (document.hidden && 'Notification' in window && Notification.permission === 'granted') {
         const n = new Notification(title, { body: sub || '', tag: 'masar' });
-        n.onclick = () => { window.focus(); openTab('tReqs'); n.close(); };
+        n.onclick = () => { window.focus(); openTab(tab); n.close(); };
       }
     } catch { /* تجاهل */ }
   }
@@ -625,6 +637,52 @@
     poll(true);
     setInterval(() => poll(false), 20000);
   }
+
+  // ---------- إشعارات الجوال (Web Push) ----------
+  // تنبيهات الكهرباء توصل للجوال حتى لو مسار مسكّر. في الآيفون لازم مسار يكون مضاف للشاشة الرئيسية.
+  const swReady = ('serviceWorker' in navigator) ? navigator.serviceWorker.register('sw.js').catch(() => null) : Promise.resolve(null);
+  const b64ToBytes = (b) => { const s = atob((b + '='.repeat((4 - (b.length % 4)) % 4)).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(s, (c) => c.charCodeAt(0)); };
+  const isIOS = /iphone|ipad|ipod/i.test(navigator.userAgent);
+  const standalone = matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+
+  async function pushState() {
+    const reg = await swReady;
+    if (!reg || !('PushManager' in window) || !('Notification' in window)) return 'unsupported';
+    const sub = await reg.pushManager.getSubscription();
+    return sub && Notification.permission === 'granted' ? 'on' : Notification.permission === 'denied' ? 'denied' : 'off';
+  }
+  async function setupPush() {
+    show('pushBtn'); show('pushSep');
+    const st = await pushState();
+    $('pushBtn').textContent = st === 'on' ? '📲 الإشعارات مفعّلة' : '📲 فعّل إشعارات الجوال';
+  }
+  async function saveSub(sub) {
+    const j = sub.toJSON();
+    const { error } = await sb.from('push_subs').upsert({ user_id: me.user.id, endpoint: j.endpoint, p256dh: j.keys.p256dh, auth: j.keys.auth, ua: navigator.userAgent.slice(0, 200) }, { onConflict: 'endpoint' });
+    if (error) throw new Error(error.message);
+  }
+  $('pushBtn').addEventListener('click', async () => {
+    try {
+      const st = await pushState();
+      if (st === 'unsupported') {
+        alert(isIOS && !standalone
+          ? 'في الآيفون: افتح مسار من Safari، واضغط زر المشاركة ⬆️ ثم «إضافة إلى الشاشة الرئيسية»، وافتحه من الأيقونة وفعّل الإشعارات من هناك.'
+          : 'هذا المتصفح ما يدعم الإشعارات. جرّب Chrome أو Safari.');
+        return;
+      }
+      if (st === 'denied') { alert('الإشعارات مقفلة لمسار. فعّلها من إعدادات الجوال أو المتصفح، وبعدها ارجع اضغط الزر.'); return; }
+      const reg = await swReady;
+      let sub = await reg.pushManager.getSubscription();
+      if (st === 'off') {
+        if (await Notification.requestPermission() !== 'granted') return;
+        sub = sub || await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64ToBytes(VAPID_PUBLIC_KEY) });
+      }
+      await saveSub(sub);
+      const { error } = await sb.functions.invoke('masar-push', { body: { test: true } });
+      toast(error ? 'الإشعارات انحفظت، بس تعذّر إرسال إشعار تجربة' : 'تم ✓ وصلك إشعار تجربة على هذا الجهاز', error ? error.message : 'تنبيهات الكهرباء بتوصلك هنا كل يومين');
+      setupPush();
+    } catch (e) { alert('تعذّر تفعيل الإشعارات: ' + e.message); }
+  });
 
   // ---------- الشركات (للمدير) ----------
   async function loadCompanies() {

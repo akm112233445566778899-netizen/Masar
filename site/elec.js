@@ -19,7 +19,7 @@ let preview = [];   // نتيجة قراءة الإكسل قبل الحفظ
 let pdfFiles = [];
 
 const $ = (id) => document.getElementById(id);
-const r2 = (n) => Math.round((Number(n) || 0) * 100) / 100;
+const r2 = (n) => Math.round(Number((Number(n) || 0).toFixed(8)) * 100) / 100; // 18.495 → 18.50 مثل الفاتورة
 const fmt = (n) => Number(n || 0).toLocaleString('en', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const today0 = () => { const d = new Date(); d.setHours(0, 0, 0, 0); return d; };
 const dstr = (d) => (d ? new Date(d).toLocaleDateString('ar-SA-u-ca-gregory-nu-latn', { day: 'numeric', month: 'short', year: 'numeric' }) : '');

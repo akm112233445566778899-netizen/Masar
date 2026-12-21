@@ -206,7 +206,8 @@ export function parseTaseel(wb, XLSX) {
       vat = m ? (amount - Number(m[1])) * rate : amount * rate;
     }
     const tc = col.total != null ? at(r, col.total) : null;
-    const total = typeof tc?.v === 'number' && tc.v > 0 ? tc.v : amount + vat;
+    vat = r2(vat);
+    const total = typeof tc?.v === 'number' && tc.v > 0 ? tc.v : r2(amount) + vat;
     out.push({ row: r + 1, statement, account, inv, date: col.date != null ? cellDate(at(r, col.date), XLSX) : null, amount: r2(amount), vat: r2(vat), total: r2(total), prev });
   }
   return out;

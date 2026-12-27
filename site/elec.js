@@ -481,6 +481,28 @@ export async function elecAlertsSummary(sb) {
   };
 }
 
+// ---------- مراحل أمر الصرف في فنار ----------
+const REJ = /رفض|مرفوض|إعادة|اعادة|ارجاع|إرجاع/;
+export const fanarRejected = (o) => !!o && (REJ.test(o.status || '') || (o.stages || []).some((s) => REJ.test(s.value || '')));
+export const rejectedStage = (o) => (o?.stages || []).find((s) => REJ.test(s.value || ''));
+const stageState = (v) => (!v || v.trim() === '—' ? 'wait' : REJ.test(v) ? 'bad' : 'ok');
+export function fanarBlock(o, esc) {
+  if (!o) return '';
+  const rej = fanarRejected(o);
+  const done = /مكتمل|مقفل|تم الإقفال|منتهي/.test(o.status || '');
+  const cls = rej ? 'bad' : done ? 'ok' : 'info';
+  const stages = (o.stages || []).map((s) => {
+    const st = stageState(s.value);
+    const icon = st === 'ok' ? '✅' : st === 'bad' ? '⛔' : '⏳';
+    const [who, verdict, when] = String(s.value || '').split('•').map((x) => x.trim());
+    return `<li style="margin:4px 0;${st === 'bad' ? 'color:var(--bad);font-weight:700' : st === 'wait' ? 'color:var(--muted)' : ''}">${icon} ${esc(s.label)}${st === 'wait' ? ' — لم تصل بعد' : ` — ${esc(who || '')}${verdict ? ` (${esc(verdict)})` : ''}${when ? ` <span class="hint">${esc(when)}</span>` : ''}`}</li>`;
+  }).join('');
+  return `<details style="margin-top:10px" ${rej ? 'open' : ''}>
+    <summary style="cursor:pointer"><span class="pill ${cls}" style="margin:0">فنار ${esc(o.no)}: ${esc(o.status || '—')}</span>${o.updated ? ` <span class="hint">آخر تحديث ${esc(o.updated)}</span>` : ''}</summary>
+    <ul style="list-style:none;padding:0;margin:8px 0 0">${stages || '<li class="hint">ما فيه مراحل مسجّلة</li>'}</ul>
+  </details>`;
+}
+
 // ---------- الفواتير والتنبيهات ----------
 // ⚫ تاريخ فصل: لازم السداد قبله بـ 3 أيام · 🔴 مر أسبوع وما انسددت · حساب ما له فاتورة هالشهر
 export function billAlert(b, now = today0()) {
@@ -506,6 +528,11 @@ async function loadBills() {
   ]);
   if (error) { $('eBillsList').innerHTML = `<div class="empty">تعذّر التحميل: ${esc(error.message)}</div>`; return; }
 
+  // حالة كل أمر صرف في فنار (يتحدث كل ساعة من مزامنة مسار)
+  const nos = [...new Set(bills.map((b) => b.requests?.fanar_order_no).filter(Boolean))];
+  const { data: ords } = nos.length ? await sb.from('orders').select('no, status, updated, stages').in('no', nos) : { data: [] };
+  const fanar = Object.fromEntries((ords || []).map((o) => [o.no, o]));
+
   const active = Object.values(accounts).filter((a) => a.active);
   const have = new Set(bills.map((b) => b.account_no));
   const missing = active.filter((a) => !have.has(a.account_no));
@@ -515,12 +542,23 @@ async function loadBills() {
   $('eSummary').innerHTML = `<span>${periodLabel(period)}: ${bills.length} فاتورة من ${active.length} حساب — ${fmt(total)} ريال</span>
     <span>جاهزة ${bills.length - paid - req} · عليها أمر صرف ${req} · مسددة ${paid}${missing.length ? ` · <b style="color:var(--bad)">ناقصة ${missing.length}</b>` : ''}</span>`;
 
+  // ملخص فنار: كم أمر في كل حالة، والمرفوض بالأحمر
+  const fz = Object.values(fanar);
+  const rejected = fz.filter(fanarRejected);
+  const byStatus = {};
+  fz.forEach((o) => { byStatus[o.status || '—'] = (byStatus[o.status || '—'] || 0) + 1; });
+  if (fz.length) $('eSummary').innerHTML += `<span style="flex-basis:100%">فنار: ${Object.entries(byStatus).map(([k, n]) => `${esc(k)} ${n}`).join(' · ')}</span>`;
+
   // التنبيهات: فواتير الشهر + المتأخر من الأشهر السابقة
   const all = [...new Map([...(open || []), ...bills].map((b) => [b.id, b])).values()];
   const blacks = all.map((b) => [b, billAlert(b)]).filter(([, a]) => a?.level === 'black').sort((a, b) => a[1].deadline - b[1].deadline);
   const reds = all.map((b) => [b, billAlert(b)]).filter(([, a]) => a?.level === 'red');
   const name = (acc) => esc(accounts[acc]?.se_name || accounts[acc]?.house || acc);
+  const houseOf = (no) => bills.find((b) => b.requests?.fanar_order_no === no);
   $('eAlerts').innerHTML = [
+    rejected.length ? `<article class="row" style="border-color:var(--bad);background:var(--bad-bg)"><div class="rtitle" style="color:var(--bad)">⛔ ${rejected.length} أمر صرف مرفوض في فنار</div>
+      <ul style="margin:8px 0 0;padding-inline-start:18px">${rejected.map((o) => { const st = rejectedStage(o); const b = houseOf(o.no);
+        return `<li>${esc(accounts[b?.account_no]?.house || '')} — فنار ${esc(o.no)}${st ? ` — <b>${esc(st.label)}</b>: ${esc(st.value)}` : ''}</li>`; }).join('')}</ul></article>` : '',
     blacks.length ? `<article class="row" style="background:#1d2a26;color:#fff;border-color:#1d2a26"><div class="rtitle">⚫ ${blacks.length} فاتورة عليها تاريخ فصل</div>
       <ul style="margin:8px 0 0;padding-inline-start:18px">${blacks.map(([b, a]) => `<li>${name(b.account_no)} — ${fmt(b.current_due ?? b.total)} ريال — الفصل ${dstr(b.cutoff_date)} — <b>${a.late ? 'فات آخر موعد للسداد!' : `سدّد قبل ${dstr(a.deadline)}`}</b></li>`).join('')}</ul></article>` : '',
     reds.length ? `<article class="row" style="border-color:var(--bad);background:var(--bad-bg)"><div class="rtitle" style="color:var(--bad)">🔴 ${reds.length} فاتورة مر عليها أسبوع وما انسددت</div>
@@ -551,6 +589,7 @@ async function loadBills() {
           ].filter(Boolean).join(' · ')}</td>
         </tr>`;
       }).join('')}</tbody></table>
+      ${fanarBlock(fanar[rows.find((b) => b.requests?.fanar_order_no)?.requests.fanar_order_no], esc)}
     </article>`).join('') : `<div class="empty">ما فيه فواتير كهرباء لشهر ${periodLabel(period)}. استوردها من «استيراد من تسهيل».</div>`;
 
   $('eBillsList').querySelectorAll('[data-efile]').forEach((b) => b.addEventListener('click', async () => {

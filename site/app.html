@@ -223,7 +223,7 @@
   const stageTone = (v) => (/رفض|مرفوض|إعادة|معاد|مُعاد/.test(v) ? 'bad' : v && v !== '—' && v !== '-' ? 'done' : '');
   const REQ_STATUS = {
     review1: ['بانتظار المراجعة', 'info'], review2: ['بانتظار الاعتماد النهائي', 'info'], rejected: ['مرفوض', 'bad'],
-    pending: ['معتمد، بانتظار الرفع لفنار', ''], submitting: ['جاري الرفع لفنار', 'info'],
+    approved: ['معتمد، بانتظار رفعه في فنار', 'info'], pending: ['معتمد، بانتظار الرفع لفنار', ''], submitting: ['جاري الرفع لفنار', 'info'],
     submitted: ['انرفع لفنار ✓', 'ok'], failed: ['ما انرفع', 'bad'], check: ['تحت المراجعة من الإدارة', 'info'],
   };
 
@@ -452,8 +452,10 @@
   // ---------- الطلبات ----------
   $('reqsRefresh').addEventListener('click', loadRequests);
   // الطلبات اللي تنتظر قراري أنا
-  const needsMe = (r) => (me.reviewer && r.status === 'review1') || (me.owner && ['review1', 'review2'].includes(r.status) && !(r.status === 'review1' && hasReviewers));
+  const needsMe = (r) => (me.reviewer && r.status === 'review1') || (me.owner && ['review1', 'review2', 'approved'].includes(r.status) && !(r.status === 'review1' && hasReviewers));
   let hasReviewers = false;
+  let autoSubmit = false;
+  const copyVals = {};
   let adminNames = {};
 
   async function loadRequests(countOnly = false) {
@@ -462,6 +464,7 @@
       const { data: ad } = await sb.from('admins').select('user_id, role, name');
       adminNames = Object.fromEntries((ad || []).map((a) => [a.user_id, a.name || (a.role === 'owner' ? 'إدارة الجمعية' : 'المراجع')]));
       if (me.owner) hasReviewers = (ad || []).some((a) => a.role === 'reviewer');
+      if (me.owner) { const { data: st } = await sb.from('masar_settings').select('value').eq('key', 'auto_submit').maybeSingle(); autoSubmit = st?.value === 'true'; }
     }
     const by = (id) => (id && adminNames[id] ? ` — ${adminNames[id]}` : '');
     const { data, error } = await sb.from('requests').select('*, companies(name)').order('created_at', { ascending: false }).limit(300);
@@ -481,19 +484,24 @@
       const [label, cls] = REQ_STATUS[r.status] || [r.status, ''];
       const acts = [];
       if (r.status === 'review1' && (me.reviewer || me.owner)) acts.push(['approve', 'اعتماد', ''], ['reject', 'رفض', 'bad']);
-      if (r.status === 'review2' && me.owner) acts.push(['approve', 'اعتماد ورفع لفنار', ''], ['reject', 'رفض', 'bad']);
-      if (['failed', 'check'].includes(r.status) && me.owner) acts.push(['retry', 'إعادة الرفع', '']);
-      if (r.status === 'check' && me.owner) acts.push(['confirm', 'تأكدت إنه انرفع', 'muted']);
+      if (r.status === 'review2' && me.owner) acts.push(['approve', autoSubmit ? 'اعتماد ورفع لفنار' : 'اعتماد', ''], ['reject', 'رفض', 'bad']);
+      const manual = me.owner && ['approved', 'failed', 'check'].includes(r.status);
+      if (manual) acts.push(['copyall', 'نسخ كل البيانات', 'muted'], ['openfanar', 'فتح نموذج فنار', 'muted'], ['record', 'رفعته في فنار — سجّل رقم الأمر', '']);
+      if (r.status === 'approved' && me.owner) acts.push(['reject', 'رفض', 'bad']);
+      if (['failed', 'check'].includes(r.status) && me.owner && autoSubmit) acts.push(['retry', 'إعادة الرفع التلقائي', 'muted']);
+      const cp = (k, v) => { if (!manual) return ''; copyVals[r.id + k] = String(v ?? ''); return ` <button class="linkbtn" type="button" data-copy="${r.id + k}">نسخ</button>`; };
+      if (manual) copyVals[r.id + 'all'] = `الدار: ${r.house}\nنوع الطلب: ${typeName[r.request_type] || ''} - ${r.request_type}\nبيانات الصرف: ${r.description}\nبيانات المستفيد: ${r.beneficiary}\nالمبلغ: ${r.amount}`;
       return `<article class="row"${needsMe(r) ? ' style="border-color:var(--info);box-shadow:0 0 0 2px var(--info-bg)"' : ''}>
         <div class="rtop"><div>
           <div class="rtitle">${esc(me.admin ? r.companies?.name : r.house)}</div>
           <span class="pill ${cls}">${label}</span>
         </div><div class="amount">${fmtAmt(r.amount)} ريال</div></div>
         <dl class="details">
-          ${me.admin ? `<dt>الدار</dt><dd>${esc(r.house)}</dd>` : ''}
-          <dt>نوع الطلب</dt><dd>${esc(typeName[r.request_type] || r.request_type)}</dd>
-          <dt>بيانات الصرف</dt><dd>${esc(r.description)}</dd>
-          ${me.admin ? `<dt>بيانات المستفيد</dt><dd>${esc(r.beneficiary)}</dd>` : ''}
+          ${me.admin ? `<dt>الدار</dt><dd>${esc(r.house)}${cp('h', r.house)}</dd>` : ''}
+          <dt>نوع الطلب</dt><dd>${esc(typeName[r.request_type] || r.request_type)}${manual ? ` (${esc(r.request_type)})` : ''}</dd>
+          <dt>بيانات الصرف</dt><dd>${esc(r.description)}${cp('d', r.description)}</dd>
+          ${me.admin ? `<dt>بيانات المستفيد</dt><dd>${esc(r.beneficiary)}${cp('b', r.beneficiary)}</dd>` : ''}
+          ${manual ? `<dt>المبلغ</dt><dd>${esc(r.amount)}${cp('a', r.amount)}</dd>` : ''}
           <dt>المرفقات</dt><dd>${(r.files || []).length ? (r.files || []).map((f, i) => `<button class="linkbtn" type="button" data-file="${esc(f)}">ملف ${i + 1}</button>`).join(' · ') : '—'}</dd>
           <dt>تاريخ الطلب</dt><dd>${fmtDate(r.created_at)}</dd>
           ${r.review1_at ? `<dt>المراجعة</dt><dd>اعتمده ${fmtDate(r.review1_at)}${by(r.review1_by)}</dd>` : ''}
@@ -508,9 +516,22 @@
       </article>`;
     }).join('') : '<div class="empty">ما فيه طلبات للحين.</div>';
 
+    const copyText = async (t, b) => {
+      try { await navigator.clipboard.writeText(t); } catch { const ta = document.createElement('textarea'); ta.value = t; document.body.appendChild(ta); ta.select(); document.execCommand('copy'); ta.remove(); }
+      const old = b.textContent; b.textContent = 'تم النسخ ✓'; setTimeout(() => (b.textContent = old), 1500);
+    };
+    $('reqsList').querySelectorAll('[data-copy]').forEach((b) => b.addEventListener('click', () => copyText(copyVals[b.dataset.copy], b)));
     $('reqsList').querySelectorAll('[data-act]').forEach((b) => b.addEventListener('click', async () => {
       const act = b.dataset.act;
       let note = null;
+      if (act === 'copyall') return copyText(copyVals[b.dataset.id + 'all'], b);
+      if (act === 'openfanar') return window.open('https://fanar.gqb.org.sa/finance/orders/new', '_blank', 'noopener');
+      if (act === 'record') {
+        note = prompt('اكتب رقم أمر الصرف اللي طلع لك في فنار (مثل 2026000900):');
+        if (note === null) return;
+        note = note.replace(/[٠-٩]/g, (d) => '٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/\D/g, '');
+        if (!note) { alert('اكتب الرقم'); return; }
+      }
       if (act === 'reject') { note = prompt('سبب الرفض (يشوفه صاحب الطلب):'); if (!note || !note.trim()) return; }
       if (act === 'retry' && !confirm('تأكد إن الطلب ما انرفع في فنار قبل، عشان ما يتكرر. نعيد الرفع؟')) return;
       if (act === 'confirm') { note = prompt('رقم أمر الصرف في فنار (اختياري):') ?? ''; }
@@ -605,7 +626,7 @@
         toast(r.status === 'submitted' ? `انرفع لفنار ✓ ${r.fanar_order_no || ''}` : 'طلب ما انرفع لفنار، يحتاج مراجعتك', `${who} — ${fmtSar(r.amount)}`);
       }
     } else if (payload.eventType === 'UPDATE' && old.status !== r.status) {
-      const label = { review2: 'طلبك اجتاز المراجعة', pending: 'طلبك اعتُمد، وجاري رفعه لفنار', submitted: `طلبك انرفع لفنار ✓ ${r.fanar_order_no || ''}`, rejected: 'طلبك انرفض' }[r.status];
+      const label = { review2: 'طلبك اجتاز المراجعة', pending: 'طلبك اعتُمد، وجاري رفعه لفنار', approved: 'طلبك اعتُمد، وبيرفع لفنار قريب', submitted: `طلبك انرفع لفنار ✓ ${r.fanar_order_no || ''}`, rejected: 'طلبك انرفض' }[r.status];
       if (label) toast(label, r.status === 'rejected' ? (r.reject_reason || '') : fmtSar(r.amount));
     }
     if (!fromPoll) loadRequests(!inReqs);

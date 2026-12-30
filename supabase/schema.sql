@@ -146,3 +146,8 @@ on conflict (code) do update set name = excluded.name;
 -- private.set_initial_status: يحدد أول مرحلة حسب مين رفع الطلب
 -- private.link_company_orders + private.norm_name: ربط أوامر فنار بالشركات
 -- private.kick_submitter + cron (masar-sync, masar-submit-backup): التشغيل التلقائي
+
+-- الوضع اليدوي (ديسمبر 2026): فنار صار يحجب التصفح الآلي.
+-- masar_settings(key,value) و auto_submit=false: اعتماد المالك يحوّل الطلب لـ 'approved'
+-- (بانتظار رفعه يدوياً في فنار) بدل 'pending'. decide_request('record', رقم الأمر) يسجّله 'submitted'.
+-- لإرجاع الرفع التلقائي: update masar_settings set value='true' where key='auto_submit';

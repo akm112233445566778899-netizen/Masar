@@ -8,6 +8,10 @@ on:
         description: 'وضع الفحص (يحفظ هيكل صفحات فنار بدون بيانات)'
         type: boolean
         default: false
+      fresh:
+        description: 'دخول جديد (يتجاهل الجلسة المحفوظة ويطلب رمز تحقق)'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -52,6 +56,7 @@ jobs:
           MASAR_ADMIN_PASS: ${{ secrets.MASAR_ADMIN_PASS }}
           GITHUB_TOKEN: ${{ github.token }}
           MASAR_DEBUG: ${{ inputs.debug && '1' || '' }}
+          MASAR_FRESH_LOGIN: ${{ inputs.fresh && '1' || '' }}
           MASAR_PRINT_STRUCTURE: ${{ inputs.debug && '1' || '' }}
 
       - name: حفظ جلسة الدخول
